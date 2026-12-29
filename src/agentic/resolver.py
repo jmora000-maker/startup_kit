@@ -36,7 +36,7 @@ class _FieldPatch(BaseModel):
     """Structured single-field patch returned by a narrow Resolver retry call."""
 
     field_path: str
-    value: Optional[Any] = None
+    value: Optional[Union[str, int, float, bool, List[str]]] = None
 
 
 def _select_retryable_findings(report: ValidationReport) -> List[ValidationFinding]:
