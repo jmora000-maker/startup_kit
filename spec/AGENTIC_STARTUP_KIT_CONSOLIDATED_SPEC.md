@@ -1,0 +1,116 @@
+# Agentic Startup Kit — Consolidated Spec
+
+Dec 28, 2026 · @James
+
+This doc tracks the LangGraph agent layer (Resolver/Baseline/Schedule/Deck plus Weekly Status Report and Airtable Dashboard Sync) as it gets built, the same way [PMO\_Startup\_Kit\_Consolidated\_Spec.md](https://claude.ai/) tracks the already-shipped Startup Kit generator: one stable ID per requirement, a Status and a Test for each, and an append-only appendix log of what actually happened during the build. The [Agentic Startup Kit — Project Spec](https://claude.ai/code/artifact/793d1011-2d9e-4dd4-a8ef-7b28e1b21818) stays the architecture/design-rationale doc — behavior, graph nodes, real-code hookups. This doc is where that design turns into tracked, testable requirements as implementation proceeds.
+
+## How this spec works
+
+Four rules, carried over directly from the real generator’s own consolidated spec:
+
+1. **Stable IDs, not prose descriptions.** Every tracked requirement gets an ID (`RES-01`, `DCK-04`, …) that gets referenced forever after — in code, in commit messages, in later appendix entries — instead of re-describing the behavior each time. Prefix per agent: `RES-*` Resolver, `BAS-*` Baseline, `SCH-*` Schedule, `DCK-*` Deck, `WSR-*` Weekly Status Report, `ADS-*` Airtable Dashboard Sync. (Assumption: per-agent prefixes rather than one shared series, mirroring how the real spec splits `VAL-*`/`MAP-*`/`DECK-*` by subsystem — flag it if a single series is preferred instead.)
+2. **Status is one of four values:** `New` (designed, not yet built), `Pending` (an open question to resolve before building — see `RES-03` below), `Done` (built and tested), `Standing` (a rule that applies continuously, not a one-time build item).
+3. **A requirement isn’t `Done` until its Test passes** and, if it was closing a real bug, until a regression test exists that would have caught the original defect — the real spec’s `HTL-76` standing principle, carried over here.
+4. **Don’t add complexity without a demonstrated gap.** `RES-03` is written as `Pending`, not `New`, for exactly this reason: the real system’s own history (`HTL-55`/`HTL-68`/`HTL-73`) found that live-testing the simple version first, before reaching for more architecture, usually settles the question. Any future requirement here that proposes new complexity should default to `Pending` until that test has actually been run.
+
+**Append-only appendix.** As the build happens, real incidents (a bug, a failed test run, a design decision reversed) get logged chronologically in the Appendix section, each entry tied to the requirement ID(s) it affects and the date. Entries are never edited after the fact — a correction is a new entry that references the old one by date, the same discipline the real spec’s `QA-11` applies to itself.
+
+**Relationship to the other two docs.** The [Project Spec](https://claude.ai/code/artifact/793d1011-2d9e-4dd4-a8ef-7b28e1b21818) holds the architecture (graph shape, behavior, real-code hookups) and isn’t duplicated here. `PMO_Startup_Kit_Consolidated_Spec.md` remains ground truth for the already-shipped generator and is never edited by this effort, the same way it already says agents never modify anything under `spec/`.
+
+## Repo & branching setup
+
+Same repo, new branch — not a new clone or a separate repo. The agent layer calls into code that already exists (`ValidationReport`, `build_workbook_model`, `fit.py`, the deck generators); splitting it out means either duplicating that code or wiring a cross-repo dependency for no benefit.
+
+1. **Branch off `main`.** `feature/agentic-layer` (or `langgraph-agents`) — one feature branch, not a new clone.
+2. **New top-level package, existing modules untouched.** Create `src/agentic/` (or `src/langgraph_pipeline/`) for the LangGraph graph, nodes and prompts. Don’t edit `src/generators/*` or `src/llm/validation.py` in place — the agent layer imports and calls them, it doesn’t modify their contract.
+3. **Add a feature-flagged entrypoint.** A new CLI flag (`--agentic`) or a parallel entrypoint script, rather than replacing the current `upload → extract → validate → generate` path. Keeps the deterministic pipeline shippable in production while the agent layer is still being built.
+4. **Add `langgraph` + `langchain-anthropic` as new, pinned dependencies.** Isolated enough that bumping them later doesn’t touch the deterministic pipeline’s own dependency set.
+5. **Extend the existing oracle/test suite — don’t fork it.** New agent-layer tests run alongside the current oracle suite, in the same harness, so the regression requirements (`BAS-03`, `SCH-04`, `DCK-06`, `RES-04`) are comparing against the same baseline before and after.
+6. **Build order follows this doc’s Status column, not file order.** Baseline → Schedule → Deck first (`New`, real-code hookups already filled in). Resolver’s retry loop (`RES-03`) stays off the branch until its live-test condition is actually met — don’t let that PR land ahead of the evidence.
+7. **Link both specs from the repo.** Add the Project Spec and this Consolidated Spec doc’s links to the repo’s `README.md` or `CONTRIBUTING.md`, the same way the real repo’s own `spec/` folder is the first thing a contributor is pointed to.
+
+## Agent spec: Resolver
+
+| ID | Requirement | Status | Test |
+| --- | --- | --- | --- |
+| RES-01 | A retry pass triggered by flagged findings on N fields changes only those N fields — no unrelated drift | New | Given a flagged extraction with findings on N fields, a retry pass changes only those N fields |
+| RES-02 | After `MAX_EXTRACTION_RETRIES` is exhausted, the run escalates to `human_review`/Fact Review with non-empty reviewer notes, never silently | New | Run reaches Fact Review with reviewer notes populated on every exhausted-retry path |
+| RES-03 | Before building the retry loop: a real, live-tested case exists where re-prompting with validation findings fixes something `VAL-01`–`VAL-11` reconciliation plus a human Fact Review correction don’t already resolve | Pending | The same live-test standard `HTL-55` applied to `problem_statement` before deciding a two-pass chain wasn’t needed there, applied here before writing any retry code |
+| RES-04 | Regression: resolver-assisted runs have an equal or lower rate of validation `error`/`warning` findings reaching Fact Review than the current no-retry baseline | New | Run against the existing oracle suite, compare rates before/after |
+
+## Agent spec: Baseline
+
+| ID | Requirement | Status | Test |
+| --- | --- | --- | --- |
+| BAS-01 | Every approved fact that should appear in the Scope Baseline is present and correctly formatted in the assembled document | New | Verify field-by-field against the approved-facts set |
+| BAS-02 | A deliberately corrupted assembly (dropped section, misformatted field) is caught by the critique step | New | Inject a corrupted assembly in internal testing, confirm the critique loop flags it before ship |
+| BAS-03 | Regression: zero assembly-level errors shipped | New | Run against the existing oracle suite’s Scope Baseline outputs |
+| BAS-04 | Generates exactly one contract-type variant (Fixed Bid or T&M) per run, never both | New | Confirm single-variant output against `HTL-108`’s confirmed scope |
+
+## Agent spec: Schedule
+
+| ID | Requirement | Status | Test |
+| --- | --- | --- | --- |
+| SCH-01 | Given a Programmatic (sprint-based) SOW, the drafted schedule shows parallel workstreams and states no fixed date the customer isn’t required to meet | New | Inspect drafted schedule against a sample Programmatic SOW |
+| SCH-02 | Given a Fixed Bid SOW, milestone count in the schedule matches the milestone count in the approved facts | New | Compare schedule milestone count to approved facts |
+| SCH-03 | Self-critique catches at least the three named failure modes (cadence mismatch, milestone-count drift, date-nullability conflict) | New | Internal testing before ship |
+| SCH-04 | Regression: fewer schedule rework cycles than the current fixed-template baseline | New | Run against the existing oracle suite |
+
+## Agent spec: Deck
+
+| ID | Requirement | Status | Test |
+| --- | --- | --- | --- |
+| DCK-01 | PS Governance Kickoff deck content is generated, not copied, from the approved facts — no shared object graph with the Client Kickoff Deck | New | Verify no shared object graph between the two decks’ generation paths |
+| DCK-02 | A sample of generated slides shows content traceable to a specific extracted fact, not generic boilerplate, for both decks | New | Manual trace-back on a slide sample |
+| DCK-03 | Self-critique flags boilerplate/generic phrasing not tied to an extracted fact | New | Internal testing before ship |
+| DCK-04 | Self-critique flags a day-count, deadline, or numeric claim that doesn’t match a real extracted fact, checked against that fact’s own category rather than a flattened union of all day-counts | New | The category-aware check `HTL-106` had to add after a category-blind first pass let a conflation through |
+| DCK-05 | Self-critique flags text/layout overflow before it reaches a reviewer, with a regression test per deliverable | New | Per `HTL-76`: no fix counted done without its regression test |
+| DCK-06 | Regression: less “needs rewrite” review feedback than the current baseline | New | Run against the existing oracle suite’s decks |
+
+## Agent spec: Weekly Status Report
+
+| ID | Requirement | Status | Test |
+| --- | --- | --- | --- |
+| WSR-01 | Drafted report matches the quality bar of the existing Gemini-tuned output | Pending | Compare against a sample of past engagements — blocked on obtaining the existing Gemini-tuned prompt/logic to port (real-code hookup still a placeholder) |
+| WSR-02 | Report is available before the weekly governance digest runs for that engagement | New | Check pipeline ordering/timing |
+| WSR-03 | Self-critique catches the same failure modes the Gemini tuning was built to avoid | Pending | Needs the Gemini tuning’s own failure-mode history, not yet obtained |
+
+## Agent spec: Airtable Dashboard Sync
+
+| ID | Requirement | Status | Test |
+| --- | --- | --- | --- |
+| ADS-01 | Every engagement in that week’s governance digest has a corresponding, correctly-mapped row/update in Airtable | Pending | Blocked on confirming which Airtable base/table this writes to (real-code hookup still a placeholder) |
+| ADS-02 | A failed write is retried or surfaced, never silently dropped | New | Fault-injection test on the write step |
+
+## Agent spec: PMO Governance Platform bridge
+
+Pulled from the Project Spec’s Downstream integration, Phase 3, and Open items sections — the architecture is already specified there; this gives it stable IDs the same way the other five agents already have them.
+
+| ID | Requirement | Status | Test |
+| --- | --- | --- | --- |
+| GOV-01 | `export_to_governance` seeds the Governance Platform’s `baseline.db` directly from Startup Kit’s approved facts at `finalize` — `project_baseline` and `baseline_milestones` — replacing a second manual baseline upload. Writes no financial data; see GOV-11. | New | After a completed run, confirm `project_baseline`/`baseline_milestones` rows exist in `baseline.db` with no manual entry step, and confirm zero rows are written to any financial table by this step |
+| GOV-02 | Field mapping from `RunState` to the Governance Platform’s SQLite schema matches the documented table exactly (`state.baseline` + `state.schedule_draft` + `state.deck_draft` → the narrative-rollup columns, plus milestone rows — financial rows are explicitly out of scope; see GOV-11) | New | Spot-check each mapped column against its documented source field |
+| GOV-03 | `baseline_milestones`’ `DATE NOT NULL` columns and the Schedule agent’s no-fixed-date rule (`SCH-01`) are reconciled, with sign-off from the Governance Platform’s owner, before this ships | Pending | N/A until the owner decides — tracked as an open decision, not a build item |
+| GOV-04 | Weekly governance digest launches on all 5 signals (budget, project plan, RAID log, last week’s status report, Slack + call-transcript activity) from day one, not 3-then-2 — budget is sourced via the Maestro financial API; the other four originate from Startup Kit’s baseline plus governance-side collectors | New | Run the digest for a sample engagement; confirm all 5 signal fields populate, none silently blank |
+| GOV-05 | Slack ingestion tool built for the forensic-tool suite (past 7 days of channel/thread activity per engagement) | New | Ingest a sample channel’s 7-day history; confirm it reaches the digest as a signal |
+| GOV-06 | Before building bespoke call-transcript ingestion, confirm whether an existing meeting/call-transcript source already covers it | Pending | Check the existing source first — the same don’t-add-complexity-without-a-demonstrated-gap rule `RES-03` applies |
+| GOV-07 | `operational_routing_node` and `governance_board_routing_node` take a real action (notification, assignment, tracking) at their tier instead of dead-ending at “Headless State Compiled” — today only EXECUTIVE has a working end-to-end path | New | Trigger an OPERATIONAL and a GOVERNANCE\_BOARD escalation each; confirm each produces a real action |
+| GOV-08 | The escalate-and-act decision translates `fetch_previous_signal_history`’s retrieved precedent into a concrete, specific action, not just a tier label | Pending | Given a signal with clear retrieved precedent, confirm the chosen action matches what that precedent calls for |
+| GOV-09 | `baseline.db` and `data/thresholds.yaml` move from local SQLite/GCS-FUSE to Cloud SQL (managed Postgres/MySQL) — SQLite over GCS FUSE doesn’t survive a Cloud Run restart or scale past one instance | New | Confirm reads/writes survive a simulated instance restart and concurrent writes from two instances without corruption |
+| GOV-10 | Every stored value (notably per-contract-profile severity thresholds) carries an append-only change history — who changed what, when, why | New | Change a threshold; confirm a `thresholds_change_log` row is written with actor/timestamp/reason and the prior value stays readable |
+
+| ID | Requirement | Status | Test |
+| --- | --- | --- | --- |
+| GOV-11 | Financial baseline and ongoing financial actuals reach the Governance Platform exclusively through a live Maestro agentic workflow API call — never through `export_to_governance`, never stored in a Startup Kit-produced file. Confirmed: no existing Maestro package covers this; it’s a net-new package (Hub skill + Spoke skills, built via the Agent Tasks API with a JSON-Schema-validated answer) to be built, not an existing integration to route through. | New | Confirm `baseline.db`’s financial tables are populated only via the Maestro API path; zero financial rows trace back to a Startup Kit export |
+| GOV-12 | A `baseline_raid` table (or equivalent) exists so the Talent PM’s Startup Kit output — schedule, scope baseline, and RAID log, no financial data — can actually be input into the Governance Platform; today RunState has no RAID fields at all | Pending | N/A until RunState’s RAID fields are designed — tracked as an open decision, not a build item |
+| GOV-13 | The Talent PM-facing baseline input needs a structured Scope Baseline table, not just a narrative `scope_summary` rollup — confirmed against a real sample (`Acme_Health_Baseline_Report.xlsx`), which currently has no structured scope or RAID sheets at all | Pending | Confirm the redesigned input has dedicated Scope Baseline and RAID Log sheets/tables with per-row fields, not narrative text |
+
+| ID | Requirement | Status | Test |
+| --- | --- | --- | --- |
+| GOV-14 | Slack/Calendar automation (meeting scheduling, posting, checking) routes through Maestro-hosted capability adapters first, with direct Google Calendar/Slack connectors as fallback where Maestro doesn’t reach. Confirmed: no existing Maestro package covers this either — it’s a net-new package, built the same way as GOV-11’s financial feed, registering a custom MCP tool (`POST /api/mcp/custom`) and calling it via the Agent Tasks API | Pending | Confirm a built package can schedule a meeting and post/read a Slack message via a schema-validated Agent Tasks API call, with the direct-connector fallback path exercised when the package is unavailable |
+
+## Appendix
+
+No entries yet. The first real build incident — a bug, a failed test run, a reversed design decision — becomes Appendix A, dated, naming the requirement ID(s) it touches. Entries are never edited after the fact; a correction is a new entry referencing the old one.
+
+*Appendix A — awaiting first entry*
