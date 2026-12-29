@@ -1,0 +1,149 @@
+{
+  "project_name": "HTL-115 Programmatic Project",
+  "client_name": "Carrier Smart Home",
+  "contract_variant": "Programmatic",
+  "governance_tier": "Partnered",
+  "delivery_model": "Toptal Talent Team (Agile Sprints)",
+  "table1_summary": [
+    {
+      "dimension": "Engagement Objective & Purpose",
+      "authorized_work": "Deliver smart home cloud connectivity through agile sprint backlogs.\n\nProblem Solved: Legacy IoT backend requires modern agile team capacity.",
+      "excluded_scope": "• Hardware Firmware Manufacturing"
+    },
+    {
+      "dimension": "Application Scope & Boundary",
+      "authorized_work": "• IoT Cloud\n• Mobile SDK\n• AWS IoT Core",
+      "excluded_scope": "• Third-party systems, unlisted external APIs, legacy platform remediation, or uncontracted target environments."
+    },
+    {
+      "dimension": "Authorized Deliverables & Work Streams",
+      "authorized_work": "• DEL-01: Sprint Backlog Features (Two-week agile sprint backlog delivery)",
+      "excluded_scope": "Requests exceeding contracted weekly team capacity ceiling or unprioritized backlog items outside active sprint commitments."
+    },
+    {
+      "dimension": "Delivery Model & Service Boundaries",
+      "authorized_work": "Delivery structured under Toptal Talent Team (Agile Sprints). Team execution is governed by agile sprint cadences and prioritized sprint backlog commitments within contracted weekly capacity allocations. Services include sprint planning, backlog delivery, continuous engineering, and sprint demo acceptance.",
+      "excluded_scope": "24/7 on-call production support, ad-hoc scope expansion outside sprint grooming, and team effort exceeding agreed weekly capacity allocations."
+    },
+    {
+      "dimension": "Operating Assumptions & Dependencies",
+      "authorized_work": "• DEP-01 (Dependency): Client API Specifications [Impact: Idle team capacity risk]",
+      "excluded_scope": "Absorbing project delays caused by unfulfilled client prerequisites or third-party blockers without schedule or commercial adjustment."
+    },
+    {
+      "dimension": "Commercial Controls & Governance",
+      "authorized_work": "Governance Tier: Partnered. Work defined fresh per sprint backlog in accordance with agreed roadmap. Invoicing is based on contracted flat weekly retainer fees per active sprint cycle. Change trigger: Scope shift requiring team composition or capacity adjustment, or roadmap redirection exceeding current velocity.",
+      "excluded_scope": "Unapproved team capacity expansion, unreviewed backlog work-at-risk, or delivery commitments outside the contracted agile retainer without an approved SOW Amendment."
+    }
+  ],
+  "table2_change_matrix": [
+    {
+      "classification": "Clarification",
+      "trigger_condition": "Interpretation of requirements, acceptance criteria detailing, or sprint task specifications within active backlog workstreams.",
+      "governance_action": "Product Manager leads resolution with Client Product Owner (Delivery Manager supports if needed); logged in Project Decision Log.",
+      "commercial_impact": "Zero commercial impact. Delivered within agreed weekly team capacity."
+    },
+    {
+      "classification": "Reprioritization",
+      "trigger_condition": "Client Product Owner directs adjusting sprint backlog priorities, resequencing user stories, or swapping backlog items for upcoming sprints.",
+      "governance_action": "Client Product Owner leads and decides backlog trade-offs; Product Manager facilitates and confirms capacity within weekly envelope; zero Change Order required.",
+      "commercial_impact": "Zero budget impact. Consumes standard flat weekly fee; sprint backlog rebalanced without Change Order."
+    },
+    {
+      "classification": "Expansion",
+      "trigger_condition": "Client requests functional scope exceeding weekly team capacity ceiling or introducing workstreams outside agreed product roadmap.",
+      "governance_action": "Product Manager triggers event; routed to Delivery Manager and PMO Lead to evaluate capacity expansion, additional squads, or SOW Amendment.",
+      "commercial_impact": "Material commercial impact. Requires SOW Amendment or added team capacity allocation with adjusted weekly retainer fee."
+    },
+    {
+      "classification": "Dependency Impact",
+      "trigger_condition": "Client fails to maintain at least 2 sprints of Definition-of-Ready backlog or delays critical dependency inputs, risking team idle time.",
+      "governance_action": "Product Manager triggers blocker and pivots team to secondary backlog tasks; routed to Delivery Manager and PMO Lead to align client on stand-down or capacity throttle.",
+      "commercial_impact": "Capacity redirected to protect sprint velocity; unblocked backlog required to prevent team stand-down or commercial adjustment."
+    }
+  ],
+  "table3_decision_rules": [
+    {
+      "control_dimension": "Deliverable Boundary",
+      "governing_rule": "Work items are defined fresh per sprint backlog in accordance with agreed product roadmap priorities.",
+      "boundary_violation_trigger": "Introduction of unvetted epics or out-of-roadmap capabilities without prior sprint backlog refinement.",
+      "commercial_control_route": "Product Manager pauses story intake; aligns with Client PO on roadmap sequencing in upcoming sprint refinement."
+    },
+    {
+      "control_dimension": "Domain & Application Scope",
+      "governing_rule": "Delivery focuses on agreed product roadmaps, sprint backlogs, and designated target repositories.",
+      "boundary_violation_trigger": "Introduction of workstreams or external domains outside agreed product roadmap boundaries.",
+      "commercial_control_route": "Product Manager triggers scope review; Delivery Manager and PMO Lead align with client on backlog trade-offs or team expansion."
+    },
+    {
+      "control_dimension": "Service Depth & Delivery Boundaries",
+      "governing_rule": "Sprint velocity is bounded by the named weekly team capacity ceiling (hours per role).",
+      "boundary_violation_trigger": "Backlog demand consistently exceeding authorized weekly team capacity allocations.",
+      "commercial_control_route": "Product Manager and Client PO adjust sprint commitments; Delivery Manager scopes additional team capacity if sustained."
+    },
+    {
+      "control_dimension": "Effort Burn & NTE Ceilings",
+      "governing_rule": "Flat weekly fee applies; weekly team capacity serves as the not-to-exceed operational ceiling.",
+      "boundary_violation_trigger": "Sprint effort reaching weekly capacity ceiling or unapproved overtime requested.",
+      "commercial_control_route": "Product Manager caps sprint output within weekly capacity envelope; PMO Lead ensures zero unapproved fee variance."
+    },
+    {
+      "control_dimension": "Core Dependency Health",
+      "governing_rule": "Client PO maintains a continuously-ready backlog (>= 2 sprints of Definition-of-Ready stories) and timely reviews.",
+      "boundary_violation_trigger": "Ready backlog drops below 2 sprints or client dependency delays block active sprint execution.",
+      "commercial_control_route": "Product Manager pivots team; Delivery Manager and PMO Lead issue dependency notice and initiate stand-down if blocker exceeds 3 days."
+    }
+  ],
+  "table4_classification_guide": [
+    {
+      "classification": "Clarification",
+      "operational_characteristics": "Refining user story acceptance criteria or technical specifications in active sprint backlog.",
+      "budget_milestone_impact": "Consumes planned weekly capacity; zero change to flat weekly fee.",
+      "approval_pathway": "Product Manager leads (DM supports if needed); logged in Decision Log."
+    },
+    {
+      "classification": "Reprioritization",
+      "operational_characteristics": "Client PO reprioritizes backlog, swaps stories, or resequences sprint goals.",
+      "budget_milestone_impact": "Zero budget impact; resolved within weekly capacity without Change Order.",
+      "approval_pathway": "Client PO decides; Product Manager confirms capacity; zero CO required."
+    },
+    {
+      "classification": "Expansion",
+      "operational_characteristics": "Scope exceeds weekly team capacity or falls outside agreed product roadmap.",
+      "budget_milestone_impact": "Requires SOW Amendment or additional weekly team capacity fee.",
+      "approval_pathway": "Product Manager triggers; DM & PMO Lead route team expansion / SOW update."
+    },
+    {
+      "classification": "Dependency Impact",
+      "operational_characteristics": "Client fails to provide >= 2 sprints ready backlog or delays prerequisites.",
+      "budget_milestone_impact": "Team pivots; if idle, capacity throttled to protect commercial investment.",
+      "approval_pathway": "Product Manager triggers; DM & PMO Lead agree standby / backlog relief."
+    }
+  ],
+  "table5_examples": [
+    {
+      "classification": "Clarification",
+      "scenario_description": "During active sprint delivery for 'Sprint Backlog Features', the client PO clarifies acceptance criteria and edge-case behavior for a user story.",
+      "analysis": "Clarifies backlog task specifications within the active sprint without introducing unvetted workstreams or exceeding agreed weekly team capacity.",
+      "resolution_and_governance": "Classified as Clarification. Product Manager leads resolution with Client PO (Delivery Manager supporting); logged in Decision Log with zero change to flat weekly retainer."
+    },
+    {
+      "classification": "Reprioritization",
+      "scenario_description": "The client PO requests reordering the sprint backlog to prioritize a higher-value backlog item ahead of a lower-priority item within 'Sprint Backlog Features'.",
+      "analysis": "The client PO exercises contractual rights to resequence sprint backlog priorities within agreed roadmap boundaries and team capacity without requiring a Change Order.",
+      "resolution_and_governance": "Classified as Reprioritization. Client Product Owner decides trade-off; Product Manager facilitates and confirms capacity within weekly envelope; zero Change Order required."
+    },
+    {
+      "classification": "Expansion",
+      "scenario_description": "The client requests adding 'Hardware Firmware Manufacturing' into active sprint backlogs, requiring dedicated engineering capacity beyond the agreed weekly team ceiling.",
+      "analysis": "The requested functionality exceeds the contracted weekly team capacity ceiling and falls outside the agreed product roadmap boundaries.",
+      "resolution_and_governance": "Classified as Expansion. Product Manager triggers event; routed to Delivery Manager and PMO Lead to evaluate capacity expansion and execute a formal SOW Amendment with updated weekly retainer fee."
+    },
+    {
+      "classification": "Dependency Impact",
+      "scenario_description": "The client fails to provide Definition-of-Ready user stories for the upcoming sprint, leaving less than 2 sprints of ready backlog for 'Sprint Backlog Features'.",
+      "analysis": "Breaches the core dependency to maintain >= 2 sprints of Definition-of-Ready backlog, creating immediate risk of idle team capacity.",
+      "resolution_and_governance": "Classified as Dependency Impact. Product Manager triggers blocker and pivots team to secondary technical debt tasks; routed to Delivery Manager and PMO Lead to issue dependency notice and enact stand-down protocol if unblocked work is exhausted."
+    }
+  ]
+}

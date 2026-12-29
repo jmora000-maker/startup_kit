@@ -1,0 +1,149 @@
+{
+  "project_name": "Syngenta Pipeline Pilot",
+  "client_name": "Syngenta",
+  "contract_variant": "Fixed Bid",
+  "governance_tier": "Partnered",
+  "delivery_model": "Toptal Talent Team (Agile/Milestone Hybrid)",
+  "table1_summary": [
+    {
+      "dimension": "Engagement Objective & Purpose",
+      "authorized_work": "Accelerate pipeline pilot delivery and establish data engineering foundation.\n\nProblem Solved: Legacy data pipeline throughput is insufficient for real-time agronomic analytics.\n\nKey Objectives:\n• Deploy pilot pipeline\n• Validate ingestion latency < 5 minutes",
+      "excluded_scope": "• Legacy on-premise database remediation\n• Third-party ERP integration\n• Production 24/7 on-call support\n• Legacy ERP Migration\n• Custom Reporting Portal"
+    },
+    {
+      "dimension": "Application Scope & Boundary",
+      "authorized_work": "• Core ingestion pipeline\n• Cloud data warehouse staging\n• Data validation APIs\n• AWS Glue\n• Snowflake Staging Environment",
+      "excluded_scope": "• Third-party ERP integration\n• Legacy ERP Migration"
+    },
+    {
+      "dimension": "Authorized Deliverables & Work Streams",
+      "authorized_work": "• DEL-01: Architecture Blueprint (Technical architecture document and data flow diagrams)\n• DEL-02: Pipeline MVP (Production-ready ingestion pipeline with automated unit testing)",
+      "excluded_scope": "Uncontracted features, ancillary documentation not specified in deliverable acceptance criteria, and post-delivery custom enhancements without an approved Change Order."
+    },
+    {
+      "dimension": "Delivery Model & Service Boundaries",
+      "authorized_work": "Delivery structured under Toptal Talent Team (Agile/Milestone Hybrid). Team execution is bounded strictly to the contracted milestone deliverables and formal acceptance review windows. Services include delivery execution, milestone reporting, and structured handoffs.",
+      "excluded_scope": "Ongoing operational production support, uncontracted continuous consulting, ad-hoc organizational change management, and out-of-scope architectural investigations not tied to milestone acceptance."
+    },
+    {
+      "dimension": "Operating Assumptions & Dependencies",
+      "authorized_work": "• DEP-01 (Dependency): Client cloud VPC access and IAM roles [Impact: Deployment delayed; milestone gate blocked]\n• Client Obligation: Provide cloud credentials within 3 business days of kickoff",
+      "excluded_scope": "Absorbing project delays caused by unfulfilled client prerequisites or third-party blockers without schedule or commercial adjustment."
+    },
+    {
+      "dimension": "Commercial Controls & Governance",
+      "authorized_work": "Governance Tier: Partnered. Only authorized project scope is permitted. Billing is tied directly to formal deliverable and milestone acceptance. Change trigger: Scope addition or budget variance > 10%.",
+      "excluded_scope": "Unapproved work-at-risk, verbal scope changes, informal requirement additions, or work performed without a countersigned Change Order."
+    }
+  ],
+  "table2_change_matrix": [
+    {
+      "classification": "Clarification",
+      "trigger_condition": "Minor requirement interpretation or design refinement within an authorized deliverable that does not affect cost, acceptance criteria, or milestone dates.",
+      "governance_action": "Talent PM leads resolution and logs in Project Decision Log (Delivery Manager supports if needed); aligned with Client Lead in weekly cadence.",
+      "commercial_impact": "Zero commercial impact. Delivered within existing fixed-fee milestone price."
+    },
+    {
+      "classification": "Reprioritization",
+      "trigger_condition": "Client requests adjusting the sequence of work packages or swapping an equivalent feature within an in-progress deliverable without increasing total effort or altering milestone acceptance dates.",
+      "governance_action": "Talent PM leads trade-off evaluation with Client Lead (Delivery Manager supports if needed); documented in Decision Log with written client concurrence.",
+      "commercial_impact": "Neutral budget impact. Milestone delivery schedule and total fixed price remain unchanged."
+    },
+    {
+      "classification": "Expansion",
+      "trigger_condition": "Client requests new functional scope, additional environments, or material modification to contracted deliverable acceptance criteria.",
+      "governance_action": "Talent PM triggers event and halts execution on requested item; routed to Delivery Manager and PMO Lead to draft formal Change Order with revised pricing and timeline for executive sign-off.",
+      "commercial_impact": "Material commercial impact. Requires formal Change Order adjusting total fixed contract fee and milestone schedule."
+    },
+    {
+      "classification": "Dependency Impact",
+      "trigger_condition": "Client prerequisite delay (e.g., environment access, stakeholder review sign-off, or external API provision) exceeds contractual turnaround window.",
+      "governance_action": "Talent PM triggers blocker notification and pivots team; routed to Delivery Manager and PMO Lead to initiate contractual Schedule Relief and adjust milestone dates.",
+      "commercial_impact": "Schedule baseline extended by equivalent delay duration. If standby effort is incurred, commercial adjustment or stand-down protocol is enacted."
+    }
+  ],
+  "table3_decision_rules": [
+    {
+      "control_dimension": "Deliverable Boundary",
+      "governing_rule": "Work is strictly gated by the formal deliverable acceptance criteria documented in the SOW.",
+      "boundary_violation_trigger": "Request for features, documentation formats, or integrations not specified in signed acceptance criteria.",
+      "commercial_control_route": "Execution rejected or routed through formal Change Order process with explicit fee adjustment."
+    },
+    {
+      "control_dimension": "Domain & Application Scope",
+      "governing_rule": "Development and configuration are restricted to the explicitly listed platforms, systems, and APIs.",
+      "boundary_violation_trigger": "Requests to integrate unlisted legacy systems, build on unsupported clouds, or support external platforms.",
+      "commercial_control_route": "Talent PM halts out-of-scope work; Delivery Manager and PMO Lead issue Scope Notice and route formal Change Order."
+    },
+    {
+      "control_dimension": "Service Depth & Delivery Boundaries",
+      "governing_rule": "Services are bounded to milestone-driven design and build activities within the contracted delivery model.",
+      "boundary_violation_trigger": "Requests for ongoing production on-call support, continuous operational maintenance, or general advisory.",
+      "commercial_control_route": "PMO Lead clarifies delivery model boundary and directs client to separate Managed Services or T&M advisory agreement."
+    },
+    {
+      "control_dimension": "Effort Burn & NTE Ceilings",
+      "governing_rule": "Milestone price is fixed; delivery team manages internal effort variance to meet agreed milestone dates.",
+      "boundary_violation_trigger": "Internal effort overrun or unauthorized work-at-risk performed without written PMO Lead approval.",
+      "commercial_control_route": "Zero billing variance passed to client; internal review required for team velocity and scope containment."
+    },
+    {
+      "control_dimension": "Core Dependency Health",
+      "governing_rule": "Client must provide environments, access credentials, and review feedback within agreed contractual SLA windows.",
+      "boundary_violation_trigger": "Client dependency remains unmet past its agreed validation date or contractual turnaround window.",
+      "commercial_control_route": "Talent PM triggers blocker; Delivery Manager and PMO Lead issue Dependency Delay Notice and extend downstream milestone dates."
+    }
+  ],
+  "table4_classification_guide": [
+    {
+      "classification": "Clarification",
+      "operational_characteristics": "Refining acceptance criteria, UI/UX details, or technical design within an authorized deliverable.",
+      "budget_milestone_impact": "No cost impact ($0); milestone schedule unchanged.",
+      "approval_pathway": "Talent PM leads (DM supports if needed); logged in Decision Log."
+    },
+    {
+      "classification": "Reprioritization",
+      "operational_characteristics": "Swapping equivalent complexity work packages or reordering tasks within a deliverable.",
+      "budget_milestone_impact": "Budget neutral; milestone delivery dates unchanged.",
+      "approval_pathway": "Talent PM leads with Client (DM supports); logged in Decision Log."
+    },
+    {
+      "classification": "Expansion",
+      "operational_characteristics": "Adding new functional modules, third-party integrations, or expanding deliverable boundaries.",
+      "budget_milestone_impact": "Increases fixed contract price and/or extends timeline.",
+      "approval_pathway": "Talent PM triggers; DM & PMO Lead route Change Order for client sign-off."
+    },
+    {
+      "classification": "Dependency Impact",
+      "operational_characteristics": "Client review turnaround delays, delayed credentials, or late client-owned prerequisites.",
+      "budget_milestone_impact": "Schedule extended day-for-day; potential standby fee.",
+      "approval_pathway": "Talent PM triggers; DM & PMO Lead execute Schedule Relief / Change Order."
+    }
+  ],
+  "table5_examples": [
+    {
+      "classification": "Clarification",
+      "scenario_description": "During execution of 'Architecture Blueprint', the client requests adjusting the data validation logic and schema error formatting to align with internal data naming standards.",
+      "analysis": "The request refines internal formatting within the agreed deliverable boundary without adding new functional workflows or altering milestone delivery dates.",
+      "resolution_and_governance": "Classified as Clarification. Talent PM leads resolution and approves refinement within active delivery cycle (Delivery Manager supporting); logged in Decision Log with zero impact on milestone price or delivery schedule."
+    },
+    {
+      "classification": "Reprioritization",
+      "scenario_description": "The client requests resequencing two equivalent-effort work items within 'Architecture Blueprint' so a higher-priority component is delivered first to support an upcoming stakeholder review.",
+      "analysis": "The two items have equivalent estimated effort and fall entirely within the authorized milestone boundary. Total effort and completion date are unaffected.",
+      "resolution_and_governance": "Classified as Reprioritization. Talent PM leads trade-off with Client Lead (Delivery Manager supporting); documented in Decision Log with no change to contract price."
+    },
+    {
+      "classification": "Expansion",
+      "scenario_description": "The client requests extending 'Architecture Blueprint' to incorporate 'Legacy on-premise database remediation', which was explicitly excluded in the SOW.",
+      "analysis": "The requested functionality represents out-of-scope work that requires additional architectural build, testing, and dedicated effort not budgeted in the fixed fee.",
+      "resolution_and_governance": "Classified as Expansion. Talent PM triggers event and halts out-of-scope work; routed to Delivery Manager and PMO Lead to draft formal Change Order with additional fee and milestone extension for client executive sign-off."
+    },
+    {
+      "classification": "Dependency Impact",
+      "scenario_description": "Delivery is blocked because 'Client cloud VPC access and IAM roles' is delayed by 7 business days past the scheduled validation date.",
+      "analysis": "The contractual dependency is a prerequisite for deliverable verification and end-to-end testing, impeding milestone sign-off through no fault of the delivery team.",
+      "resolution_and_governance": "Classified as Dependency Impact. Talent PM triggers blocker escalation; routed to Delivery Manager and PMO Lead to adjust downstream milestone gates day-for-day under the contractual Schedule Relief protocol."
+    }
+  ]
+}
