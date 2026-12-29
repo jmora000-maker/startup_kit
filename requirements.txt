@@ -2,7 +2,7 @@ pydantic>=2.0
 langchain>=0.2.0
 langchain-core>=0.2.0
 langchain-openai>=0.1.0
-langchain-anthropic>=0.1.15
+langchain-anthropic==1.7.4
 python-docx>=1.1.0
 python-pptx>=0.6.21
 openpyxl>=3.1
@@ -13,3 +13,4 @@ bump-my-version>=0.20.0
 streamlit==1.65.0
 google-cloud-firestore>=2.14.0
 google-cloud-storage>=2.14.0
+langgraph==1.2.12
