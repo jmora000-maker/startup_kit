@@ -133,6 +133,15 @@ New backlog item, raised 2026-12-29 while other work was in progress. Feature on
 | --- | --- | --- | --- |
 | DEL-01 | Each generated SOW artifact can optionally be saved directly to a user-specified Google Drive folder in native Google format, in addition to (not instead of) the existing local-download path. Needs investigation before design: how each generator currently produces its output file (docx/xlsx/pptx builders), where a Drive-upload-with-conversion step would hook in, which Google connector/auth model the app would use, and whether this is per-run, per-SOW-folder, or a fixed configured folder. | New | Given the Drive-save option selected with a target folder, each output lands in that folder as a native Google file (Doc/Sheet/Slides, not an uploaded Office file) and opens correctly in Google’s own editor; the existing download-only path is unchanged when the option isn’t used. |
 
+## Bug fixes: pre-existing test suite failures
+
+New backlog items, raised 2026-12-29. These are real, pre-existing failures in the already-shipped generator’s own test suite (confirmed identical before/after every change this effort has made, via the baseline-first process — see Appendix B), not features or behavior of the agentic layer. Logged here per user direction, same reasoning as `DEL-01`: `PMO_Startup_Kit_Consolidated_Spec.md` isn’t open for editing in this effort.
+
+| ID | Requirement | Status | Test |
+| --- | --- | --- | --- |
+| BUG-01 | Fix `tests/test_out_14.py::test_htl_48_real_failing_baseline_slide6_fit` and `::test_htl_49_cross_artifact_consistency_failing_sow_baseline` — confirmed pre-existing (identical failures across every baseline-first run this effort has captured, back to RES-05). Needs investigation: what the “phase-ordering” issue actually is and what the real root cause is before any fix is attempted. | New | Both tests pass; a regression test exists if the fix reveals these were masking a real behavioral bug (per the spec’s own Done discipline: closing a real bug requires a regression test, not just making the failure go away). |
+| BUG-02 | Fix `tests/test_streamlit_app.py::test_fact_review_approved_run_shows_generate_button_and_renders_downloads` and `::test_htl33_fact_review_run_selection_persists_and_downloads_survive` — confirmed pre-existing (first captured in the `RES-07` baseline-first run). Needs investigation: whether these are genuinely pre-existing and unrelated to `RES-06`’s `review_ui/app.py` banner change (which touched the same file), or whether they were silently broken by that change and only now surfaced because this was the first full-suite run to reach them. | New | Both tests pass; investigation must explicitly confirm via `git stash`/rerun on a commit before `RES-06` whether these failed then too, not just assume pre-existing because they matched across RES-04/RES-07. |
+
 ## Appendix
 
 No entries yet. The first real build incident — a bug, a failed test run, a reversed design decision — becomes Appendix A, dated, naming the requirement ID(s) it touches. Entries are never edited after the fact; a correction is a new entry referencing the old one.
