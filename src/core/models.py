@@ -720,6 +720,12 @@ class ValidationFinding(BaseModel):
     invariant_id: str
     severity: Literal["repaired", "warning", "error"]
     message: str
+    # RES-05: optional structured targeting metadata for Resolver retry pass
+    field_path: Optional[str] = None
+    domain: Optional[str] = None
+    item_id: Optional[str] = None
+    expected: Optional[str] = None
+    found: Optional[str] = None
 
 
 class ValidationReport(BaseModel):

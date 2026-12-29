@@ -245,9 +245,10 @@ def rebuild_backlog_from_catalogue(baseline: StartupKitBaseline, findings: List[
         if not (has_real_work_items and detect_sow_reference_kind(item.reference or "") == "Section")
     ]
     baseline.sow_stories_catalogue = catalogue
-    
+    catalogue_index_by_obj = {id(item): idx for idx, item in enumerate(catalogue)}
+
     # VAL-09, REF-05: Assign title and phase to catalogue items from grouping or references
-    for item in catalogue:
+    for idx, item in enumerate(catalogue):
         if not item.phase:
             pm = PHASE_CODE_REGEX.search(f"{item.reference} {item.title}")
             if pm:
@@ -263,7 +264,12 @@ def rebuild_backlog_from_catalogue(baseline: StartupKitBaseline, findings: List[
             findings.append(ValidationFinding(
                 invariant_id="INV-20",
                 severity="warning",
-                message=f"SOW work item '{item.reference}' has no identified phase grouping."
+                message=f"SOW work item '{item.reference}' has no identified phase grouping.",
+                field_path=f"sow_stories_catalogue[{idx}].phase",
+                domain="backlog",
+                item_id=item.reference,
+                expected="non-empty phase code",
+                found=item.phase or "",
             ))
 
     # Match catalogue items to parent deliverables
@@ -366,10 +372,16 @@ def rebuild_backlog_from_catalogue(baseline: StartupKitBaseline, findings: List[
                     else:
                         wp_title = raw_title
                 else:
+                    cat_idx = catalogue_index_by_obj.get(id(item))
                     findings.append(ValidationFinding(
                         invariant_id="INV-20",
                         severity="warning",
-                        message=f"SOW work item '{ref_str}' has no descriptive title in SOW; using fallback title."
+                        message=f"SOW work item '{ref_str}' has no descriptive title in SOW; using fallback title.",
+                        field_path=f"sow_stories_catalogue[{cat_idx}].title" if cat_idx is not None else None,
+                        domain="backlog",
+                        item_id=ref_str or None,
+                        expected="descriptive title (>3 chars)",
+                        found=item.title or "",
                     ))
                     wp_title = f"{ref_str}: {d.name}" if ref_str else d.name
 
@@ -472,7 +484,15 @@ def validate_award_date(baseline: StartupKitBaseline, findings: List[ValidationF
                 "SOW Award Date is not specified in the contract or inputs."
                 if baseline.sow_awarded_date is None
                 else f"SOW Award Date {baseline.sow_awarded_date.isoformat()} has no stated provenance; treated as not specified."
-            )
+            ),
+            field_path="sow_awarded_date",
+            domain="charter",
+            expected="stated SOW award date",
+            found=(
+                None
+                if baseline.sow_awarded_date is None
+                else f"{baseline.sow_awarded_date.isoformat()} (award_date_source={baseline.award_date_source!r})"
+            ),
         ))
         if baseline.open_questions is not None:
             q = "What is the formal SOW contract award and execution date?"
@@ -528,7 +548,7 @@ def validate_award_date_conflict(
 
 def validate_contract_ambiguities(baseline: StartupKitBaseline, findings: List[ValidationFinding]) -> None:
     """VAL-10: Every contract ambiguity carries a citation or [CITATION MISSING]."""
-    for amb in baseline.contract_ambiguities:
+    for idx, amb in enumerate(baseline.contract_ambiguities):
         clause_text = (amb.conflicting_clauses or "").strip()
         has_ext = bool(re.search(r'\.[a-zA-Z0-9]{2,4}\b', clause_text))
         has_exhibit = bool(re.search(r'\b(?:Exhibit|Schedule|Appendix|Attachment|Annex)\s+(?:[0-9]+(?:\.[0-9]+)*|[A-Z]\b|[IVXLCDM]+\b)', clause_text, re.IGNORECASE))
@@ -546,7 +566,12 @@ def validate_contract_ambiguities(baseline: StartupKitBaseline, findings: List[V
                 findings.append(ValidationFinding(
                     invariant_id="INV-23",
                     severity="warning",
-                    message=f"Contract ambiguity {amb.anomaly_id} lacks citation."
+                    message=f"Contract ambiguity {amb.anomaly_id} lacks citation.",
+                    field_path=f"contract_ambiguities[{idx}].conflicting_clauses",
+                    domain="conflicts",
+                    item_id=amb.anomaly_id,
+                    expected="clause or document citation",
+                    found=clause_text,
                 ))
                 amb.conflicting_clauses = f"[CITATION MISSING] {clause_text}"
 
