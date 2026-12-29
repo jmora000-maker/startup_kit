@@ -203,7 +203,7 @@ def build_table1_summary_rows(baseline: StartupKitBaseline, variant: str) -> Lis
         change_trigger = (
             guardrails.change_control_trigger
             if (guardrails and guardrails.change_control_trigger and "NTE" not in guardrails.change_control_trigger and "burn" not in guardrails.change_control_trigger.lower() and "budget variance" not in guardrails.change_control_trigger.lower())
-            else "Scope shift requiring team composition or capacity adjustment, or roadmap redirection exceeding current velocity."
+            else "Scope shift requiring team composition or capacity adjustment, or roadmap redirection exceeding current velocity"
         )
         auth_r6 = (
             f"Governance Tier: {gov_tier}. {approved_rule} Invoicing is based on contracted flat weekly retainer fees per active sprint cycle. "
@@ -385,7 +385,7 @@ def build_table3_decision_rules_rows(baseline: StartupKitBaseline, variant: str)
             DecisionRuleControlRow(
                 control_dimension="Core Dependency Health",
                 governing_rule="Client must provide environments, access credentials, and review feedback within agreed contractual SLA windows.",
-                boundary_violation_trigger="Client dependency unmet after 5 business days from agreed validation date.",
+                boundary_violation_trigger="Client dependency remains unmet past its agreed validation date or contractual turnaround window.",
                 commercial_control_route="Talent PM triggers blocker; Delivery Manager and PMO Lead issue Dependency Delay Notice and extend downstream milestone dates.",
             ),
         ]
@@ -562,8 +562,8 @@ def build_table5_fallback_examples(baseline: StartupKitBaseline, variant: str) -
             ),
             PracticalDecisionExample(
                 classification="Reprioritization",
-                scenario_description=f"The client requests delivering the reporting dashboard module ahead of the automated export utility within '{deliv_name}' to support an upcoming executive demo.",
-                analysis="The two components have equivalent estimated effort and fall entirely within the authorized milestone boundary. Total effort and completion date are unaffected.",
+                scenario_description=f"The client requests resequencing two equivalent-effort work items within '{deliv_name}' so a higher-priority component is delivered first to support an upcoming stakeholder review.",
+                analysis="The two items have equivalent estimated effort and fall entirely within the authorized milestone boundary. Total effort and completion date are unaffected.",
                 resolution_and_governance="Classified as Reprioritization. Talent PM leads trade-off with Client Lead (Delivery Manager supporting); documented in Decision Log with no change to contract price.",
             ),
             PracticalDecisionExample(
@@ -589,7 +589,7 @@ def build_table5_fallback_examples(baseline: StartupKitBaseline, variant: str) -
             ),
             PracticalDecisionExample(
                 classification="Reprioritization",
-                scenario_description=f"The client PO requests reordering the sprint backlog to prioritize executive reporting capabilities ahead of batch export workflows in '{deliv_name}'.",
+                scenario_description=f"The client PO requests reordering the sprint backlog to prioritize a higher-value backlog item ahead of a lower-priority item within '{deliv_name}'.",
                 analysis="The client PO exercises contractual rights to resequence sprint backlog priorities within agreed roadmap boundaries and team capacity without requiring a Change Order.",
                 resolution_and_governance="Classified as Reprioritization. Client Product Owner decides trade-off; Product Manager facilitates and confirms capacity within weekly envelope; zero Change Order required.",
             ),
@@ -616,7 +616,7 @@ def build_table5_fallback_examples(baseline: StartupKitBaseline, variant: str) -
             ),
             PracticalDecisionExample(
                 classification="Reprioritization",
-                scenario_description=f"The client requests deferring two lower-priority integration tasks in '{deliv_name}' to expedite a high-priority data processing workflow in the upcoming delivery cycle.",
+                scenario_description=f"The client requests deferring lower-priority tasks within '{deliv_name}' to expedite a higher-priority work item of equivalent effort in the upcoming delivery cycle.",
                 analysis="Total estimated effort and weekly team capacity remain balanced, shifting focus without increasing overall effort burn.",
                 resolution_and_governance="Classified as Reprioritization. Talent PM leads task resequencing with Client Lead; Delivery Manager confirms burn rate stays within weekly hours cap.",
             ),
