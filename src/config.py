@@ -241,6 +241,7 @@ class AppConfig:
     default_governance_tier: str = _clean_env_str(os.getenv("DEFAULT_GOVERNANCE_TIER"), "Partnered")
     default_contract_type: str = _clean_env_str(os.getenv("DEFAULT_CONTRACT_TYPE"), "Time and Materials")
     max_tokens: int = int(os.getenv("MAX_TOKENS", "16384"))
+    max_extraction_retries: int = int(os.getenv("MAX_EXTRACTION_RETRIES", "2"))
     llm_cache_mode: str = _clean_env_str(os.getenv("LLM_CACHE_MODE"), "off").lower()
     llm_cache_dir: Path = Path(os.getenv("LLM_CACHE_DIR", "tests/fixtures/llm_cache"))
     # HTL-13: which ReviewStorage backend a paused review run is persisted through, mirroring

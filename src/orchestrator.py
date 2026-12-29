@@ -14,7 +14,14 @@ from src.core.interfaces import (
     IDocumentWriter,
     IStartupKitDocxParser,
 )
-from src.core.models import StartupKitBaseline, OutputSelection, RunResult, AWARD_DATE_SOURCE_STATED
+from src.core.models import (
+    ExtractedDocument,
+    StartupKitBaseline,
+    OutputSelection,
+    RunResult,
+    ValidationReport,
+    AWARD_DATE_SOURCE_STATED,
+)
 from src.extractors.service import IngestionService, IngestSource
 from src.extractors.startup_kit_docx_parser import StartupKitDocxParser
 from src.extractors.date_extractor import extract_stated_award_date
@@ -57,6 +64,13 @@ logger = logging.getLogger(__name__)
 # written). Defaults to a no-op everywhere so existing callers (the CLI today) are unaffected
 # unless they choose to pass a real callback (e.g. the Streamlit app's live status display).
 ProgressCallback = Callable[[str, str], None]
+
+# RES-01/RES-02: optional post-validation retry hook for resolving flagged extraction findings
+# before date shifting and human Fact Review handoff.
+RetryHook = Callable[
+    [StartupKitBaseline, ValidationReport, List[ExtractedDocument], ILLMClient, Optional[str]],
+    Tuple[StartupKitBaseline, ValidationReport, Optional[List[str]]],
+]
 
 
 def _noop_progress(stage: str, detail: str = "") -> None:
@@ -336,6 +350,7 @@ class StartupKitController:
         start_date: Optional[date] = None,
         on_progress: Optional[ProgressCallback] = None,
         pause_for_review: bool = False,
+        retry_hook: Optional[RetryHook] = None,
     ) -> RunResult:
         """Execute the end-to-end startup kit generation pipeline.
 
@@ -523,6 +538,17 @@ class StartupKitController:
         logger.info("Running extraction validation layer and reconciliation...")
         validation_report = validate_and_repair_baseline(baseline, date_conflict_warning=date_warning)
 
+        # RES-01/RES-02: optional Resolver retry pass on unshifted dates before Fact Review
+        escalation_notes: Optional[List[str]] = None
+        if retry_hook is not None:
+            baseline, validation_report, escalation_notes = retry_hook(
+                baseline,
+                validation_report,
+                documents,
+                self.llm_client,
+                date_warning,
+            )
+
         # HTL-104: Apply start date shift if user provided a start_date on Generate page or CLI
         if start_date:
             from src.core.dates import shift_baseline_dates
@@ -549,6 +575,7 @@ class StartupKitController:
                 baseline=baseline_dict,
                 validation_report=validation_report_dict,
                 outputs=outputs_dict,
+                escalation_notes=escalation_notes,
             )
             logger.info("Paused run created in review queue: %s", run_id)
             fallback_domains = list(getattr(self.llm_client, "fallback_domains", []) or [])
