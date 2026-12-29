@@ -1125,6 +1125,19 @@ def test_fact_review_approved_run_shows_generate_button_and_renders_downloads(tm
     storage = LocalReviewStorage(base_dir=storage_dir)
     monkeypatch.setattr("src.review_storage.get_review_storage", lambda: storage)
 
+    from src.llm.mock_responses import create_mock_llm_client
+    from src.orchestrator import StartupKitController
+    from src.review_ui import facts as review_facts
+
+    real_generate = review_facts.generate_approved_run
+
+    def _generate_with_mock_llm(run_id, storage=None, controller=None, **kwargs):
+        if controller is None:
+            controller = StartupKitController(llm_client=create_mock_llm_client())
+        return real_generate(run_id, storage=storage, controller=controller, **kwargs)
+
+    monkeypatch.setattr(review_facts, "generate_approved_run", _generate_with_mock_llm)
+
     baseline = StartupKitBaseline(
         project_name="Approved Project",
         contract_type="Fixed Bid",
@@ -1244,6 +1257,19 @@ def test_htl33_fact_review_run_selection_persists_and_downloads_survive(tmp_path
     storage_dir = tmp_path / "review_queue"
     storage = LocalReviewStorage(base_dir=storage_dir)
     monkeypatch.setattr("src.review_storage.get_review_storage", lambda: storage)
+
+    from src.llm.mock_responses import create_mock_llm_client
+    from src.orchestrator import StartupKitController
+    from src.review_ui import facts as review_facts
+
+    real_generate = review_facts.generate_approved_run
+
+    def _generate_with_mock_llm(run_id, storage=None, controller=None, **kwargs):
+        if controller is None:
+            controller = StartupKitController(llm_client=create_mock_llm_client())
+        return real_generate(run_id, storage=storage, controller=controller, **kwargs)
+
+    monkeypatch.setattr(review_facts, "generate_approved_run", _generate_with_mock_llm)
 
     # 1. Seed existing pending and generated runs so options[0] will be a pending run
     pending_baseline = StartupKitBaseline(

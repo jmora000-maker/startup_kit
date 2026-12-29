@@ -793,6 +793,8 @@ def build_workbook_model(
     def delivery_sort_key(m: Milestone):
         p_start = ms_planned_start.get(m.id) or date.max
         ext_d = m.external_date or date.max
+        if m.external_date is not None and p_start > ext_d:
+            p_start = ext_d
         return (p_start, ext_d, natural_sort_key(m.id))
 
     sorted_milestones = sorted(filtered_milestones, key=delivery_sort_key)
