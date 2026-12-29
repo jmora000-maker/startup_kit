@@ -124,6 +124,14 @@ Pulled from the Project Spec’s Downstream integration, Phase 3, and Open items
 | --- | --- | --- | --- |
 | GOV-14 | Slack/Calendar automation (meeting scheduling, posting, checking) routes through Maestro-hosted capability adapters first, with direct Google Calendar/Slack connectors as fallback where Maestro doesn’t reach. Confirmed: no existing Maestro package covers this either — it’s a net-new package, built the same way as GOV-11’s financial feed, registering a custom MCP tool (`POST /api/mcp/custom`) and calling it via the Agent Tasks API | Pending | Confirm a built package can schedule a meeting and post/read a Slack message via a schema-validated Agent Tasks API call, with the direct-connector fallback path exercised when the package is unavailable |
 
+## Delivery: Google Drive export
+
+New backlog item, raised 2026-12-29 while other work was in progress. Feature on the already-shipped generator’s output/delivery step (not the agentic layer): today, every generated SOW artifact (Scope Baseline, Schedule, Deck, etc.) is only downloadable locally. This adds an option to save directly to a user-specified Google Drive folder, in native Google format (Google Docs/Sheets/Slides), not an uploaded .docx/.xlsx/.pptx. Logged here per user direction, even though it’s a feature of `PMO_Startup_Kit_Consolidated_Spec.md`’s own generator, because that spec isn’t open for editing in this effort.
+
+| ID | Requirement | Status | Test |
+| --- | --- | --- | --- |
+| DEL-01 | Each generated SOW artifact can optionally be saved directly to a user-specified Google Drive folder in native Google format, in addition to (not instead of) the existing local-download path. Needs investigation before design: how each generator currently produces its output file (docx/xlsx/pptx builders), where a Drive-upload-with-conversion step would hook in, which Google connector/auth model the app would use, and whether this is per-run, per-SOW-folder, or a fixed configured folder. | New | Given the Drive-save option selected with a target folder, each output lands in that folder as a native Google file (Doc/Sheet/Slides, not an uploaded Office file) and opens correctly in Google’s own editor; the existing download-only path is unchanged when the option isn’t used. |
+
 ## Appendix
 
 No entries yet. The first real build incident — a bug, a failed test run, a reversed design decision — becomes Appendix A, dated, naming the requirement ID(s) it touches. Entries are never edited after the fact; a correction is a new entry referencing the old one.
