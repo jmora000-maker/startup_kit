@@ -75,6 +75,7 @@ class LocalReviewStorage(ReviewStorage):
         baseline: dict,
         validation_report: dict,
         outputs: Optional[dict] = None,
+        escalation_notes: Optional[List[str]] = None,
     ) -> str:
         when = datetime.now()
         run_id = f"{sanitize_filename(project_name)}_{when.strftime('%Y%m%d_%H%M%S')}"
@@ -85,6 +86,8 @@ class LocalReviewStorage(ReviewStorage):
         status_data: dict = {"state": PENDING_REVIEW, "archived": False}
         if outputs is not None:
             status_data["outputs"] = outputs
+        if escalation_notes is not None:
+            status_data["escalation_notes"] = escalation_notes
         self._write_json(self._status_path(run_id), status_data)
         return run_id
 
@@ -132,6 +135,7 @@ class LocalReviewStorage(ReviewStorage):
             baseline=baseline,
             validation_report=validation_report,
             outputs=status.get("outputs"),
+            escalation_notes=status.get("escalation_notes"),
         )
 
     def list_runs(self, state: Optional[str] = None, include_archived: bool = True) -> List[ReviewRunSummary]:

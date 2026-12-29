@@ -96,6 +96,7 @@ class ReviewStorage(ABC):
         baseline: dict,
         validation_report: dict,
         outputs: Optional[dict] = None,
+        escalation_notes: Optional[List[str]] = None,
     ) -> str:
         """Create a new paused run from a validated baseline and its validation report, and
         return the newly assigned run_id (HTL-03's {sanitize_filename(project_name)}_{YYYYMMDD_HHMMSS}

@@ -77,6 +77,7 @@ class FirestoreReviewStorage(ReviewStorage):
         baseline: dict,
         validation_report: dict,
         outputs: Optional[dict] = None,
+        escalation_notes: Optional[List[str]] = None,
     ) -> str:
         when = datetime.now()
         run_id = f"{sanitize_filename(project_name)}_{when.strftime('%Y%m%d_%H%M%S')}"
@@ -98,6 +99,7 @@ class FirestoreReviewStorage(ReviewStorage):
             baseline=baseline,
             validation_report=validation_report,
             outputs=outputs,
+            escalation_notes=escalation_notes,
             client=self.client,
         )
 
@@ -147,6 +149,7 @@ class FirestoreReviewStorage(ReviewStorage):
         created_at = self._created_at(run_id, doc.get("created_at"))
         generation_started_at = self._parse_timestamp(doc.get("generation_started_at"))
         outputs = doc.get("outputs")
+        escalation_notes = doc.get("escalation_notes")
         archived = doc.get("archived", False)
 
         return ReviewRun(
@@ -159,6 +162,7 @@ class FirestoreReviewStorage(ReviewStorage):
             baseline=baseline,
             validation_report=validation_report,
             outputs=outputs,
+            escalation_notes=escalation_notes,
         )
 
     def list_runs(self, state: Optional[str] = None, include_archived: bool = True) -> List[ReviewRunSummary]:

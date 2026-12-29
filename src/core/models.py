@@ -814,6 +814,7 @@ class ReviewRun(ReviewRunSummary):
     baseline: Dict[str, Any]
     validation_report: Dict[str, Any]
     outputs: Optional[Dict[str, bool]] = Field(default=None)
+    escalation_notes: Optional[List[str]] = Field(default=None)
 
 
 # Intermediate domain extraction schemas for multi-pass LLM prompts

@@ -85,6 +85,7 @@ def write_run(
     review_audit: Optional[Dict[str, Any]] = None,
     generation_started_at: Optional[Any] = None,
     archived: Optional[bool] = None,
+    escalation_notes: Optional[List[str]] = None,
     client: Optional[firestore.Client] = None,
 ) -> Dict[str, Any]:
     """Create or overwrite the runs/{run_id} document.
@@ -140,6 +141,11 @@ def write_run(
         run_data["review_audit"] = _sanitize_for_firestore(review_audit)
     elif existing_data and "review_audit" in existing_data:
         run_data["review_audit"] = existing_data["review_audit"]
+
+    if escalation_notes is not None:
+        run_data["escalation_notes"] = _sanitize_for_firestore(escalation_notes)
+    elif existing_data and "escalation_notes" in existing_data:
+        run_data["escalation_notes"] = existing_data["escalation_notes"]
 
     doc_ref.set(run_data)
     return run_data

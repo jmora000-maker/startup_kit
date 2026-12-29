@@ -221,6 +221,10 @@ def _render_fact_review_page() -> None:
 
     st.subheader(baseline.project_name)
 
+    if not is_fixture and getattr(run, "escalation_notes", None):
+        notes_md = "\n".join(f"- {note}" for note in run.escalation_notes)
+        st.warning(f"Resolver escalation notes (review required):\n{notes_md}")
+
     # NOTE (regression fix, see INVESTIGATE 1): this screen used to render every field inside a
     # single st.form, whose widgets only commit their edited value to st.session_state when the
     # form's own submit button is pressed. Since the HTL-17 two-page router conditionally mounts
