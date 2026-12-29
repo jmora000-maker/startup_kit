@@ -43,7 +43,7 @@ Same repo, new branch — not a new clone or a separate repo. The agent layer ca
 | --- | --- | --- | --- |
 | RES-01 | A retry pass triggered by flagged findings on N fields changes only those N fields — no unrelated drift | New | Given a flagged extraction with findings on N fields, a retry pass changes only those N fields |
 | RES-02 | After `MAX_EXTRACTION_RETRIES` is exhausted, the run escalates to `human_review`/Fact Review with non-empty reviewer notes, never silently | New | Run reaches Fact Review with reviewer notes populated on every exhausted-retry path |
-| RES-03 | Before building the retry loop: a real, live-tested case exists where re-prompting with validation findings fixes something `VAL-01`–`VAL-11` reconciliation plus a human Fact Review correction don’t already resolve | Pending | The same live-test standard `HTL-55` applied to `problem_statement` before deciding a two-pass chain wasn’t needed there, applied here before writing any retry code |
+| RES-03 | Resolver self-corrects flagged extraction findings as a standing process step, before or in lieu of human Fact Review — not gated behind a demonstrated-gap live test. Reversed by explicit user decision 2026-12-29 (see Appendix A); the original live-test gate is waived, not satisfied by evidence. | Standing | N/A — decided by process directive, not a live test. RES-01/RES-02/RES-04 are unblocked by this decision and proceed on their own Tests. |
 | RES-04 | Regression: resolver-assisted runs have an equal or lower rate of validation `error`/`warning` findings reaching Fact Review than the current no-retry baseline | New | Run against the existing oracle suite, compare rates before/after |
 
 ## Agent spec: Baseline
@@ -124,4 +124,4 @@ Pulled from the Project Spec’s Downstream integration, Phase 3, and Open items
 
 No entries yet. The first real build incident — a bug, a failed test run, a reversed design decision — becomes Appendix A, dated, naming the requirement ID(s) it touches. Entries are never edited after the fact; a correction is a new entry referencing the old one.
 
-*Appendix A — awaiting first entry*
+**Appendix A — 2026-12-29 — RES-03 design decision reversed.** RES-03 originally required a live-tested case proving auto-retry fixes something `VAL-01`–`VAL-11` reconciliation plus human Fact Review doesn’t already resolve, before any retry-loop code was written (the spec’s own “don’t add complexity without a demonstrated gap” principle). User explicitly overrode this: the assumption is now that Resolver should always attempt self-correction of flagged extraction findings as a matter of process, before or in lieu of Fact Review — not contingent on first proving a gap exists. RES-03 status changed from `Pending` to `Standing` to record this as a decided process rule rather than an open question; `RES-01`/`RES-02`/`RES-04` (previously `New` but implicitly blocked on `RES-03`) are now actually unblocked.
