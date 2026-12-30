@@ -141,7 +141,7 @@
     },
     {
       "classification": "Dependency Impact",
-      "scenario_description": "Delivery is blocked because 'Client cloud VPC access and IAM roles' is delayed by 7 business days past the scheduled validation date.",
+      "scenario_description": "Delivery is blocked because 'Client cloud VPC access and IAM roles' is delayed past the scheduled validation date.",
       "analysis": "The contractual dependency is a prerequisite for deliverable verification and end-to-end testing, impeding milestone sign-off through no fault of the delivery team.",
       "resolution_and_governance": "Classified as Dependency Impact. Talent PM triggers blocker escalation; routed to Delivery Manager and PMO Lead to adjust downstream milestone gates day-for-day under the contractual Schedule Relief protocol."
     }

@@ -16,8 +16,9 @@ function Step($message) {
     Write-Host "=== $message ===" -ForegroundColor Cyan
 }
 
-Step "1. Push the ADMIN_PASSPHRASE revert"
-git push origin main
+Step "1. Push current branch"
+$currentBranch = git branch --show-current
+git push origin HEAD:$currentBranch
 if ($LASTEXITCODE -ne 0) { throw "git push failed -- resolve before continuing." }
 
 Step "2. Confirm env-vars.yaml exists"

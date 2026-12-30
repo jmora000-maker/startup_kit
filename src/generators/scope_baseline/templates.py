@@ -419,7 +419,7 @@ def build_table3_decision_rules_rows(baseline: StartupKitBaseline, variant: str)
                 control_dimension="Core Dependency Health",
                 governing_rule="Client PO maintains a continuously-ready backlog (>= 2 sprints of Definition-of-Ready stories) and timely reviews.",
                 boundary_violation_trigger="Ready backlog drops below 2 sprints or client dependency delays block active sprint execution.",
-                commercial_control_route="Product Manager pivots team; Delivery Manager and PMO Lead issue dependency notice and initiate stand-down if blocker exceeds 3 days.",
+                commercial_control_route="Product Manager pivots team; Delivery Manager and PMO Lead issue dependency notice and initiate stand-down if blocker persists beyond agreed turnaround window.",
             ),
         ]
     else:
@@ -452,7 +452,7 @@ def build_table3_decision_rules_rows(baseline: StartupKitBaseline, variant: str)
                 control_dimension="Core Dependency Health",
                 governing_rule="Team requires timely unblocking and environment availability to maintain productive delivery progress and burn efficiency.",
                 boundary_violation_trigger="External blocker halts active delivery tasks with no immediate secondary work packages available.",
-                commercial_control_route="Talent PM pivots team to unblocked work; Delivery Manager and PMO Lead initiate stand-down or capacity throttle if blocker exceeds 3 days.",
+                commercial_control_route="Talent PM pivots team to unblocked work; Delivery Manager and PMO Lead initiate stand-down or capacity throttle if blocker persists beyond agreed turnaround window.",
             ),
         ]
 
@@ -574,7 +574,7 @@ def build_table5_fallback_examples(baseline: StartupKitBaseline, variant: str) -
             ),
             PracticalDecisionExample(
                 classification="Dependency Impact",
-                scenario_description=f"Delivery is blocked because '{dep_desc}' is delayed by 7 business days past the scheduled validation date.",
+                scenario_description=f"Delivery is blocked because '{dep_desc}' is delayed past the scheduled validation date.",
                 analysis="The contractual dependency is a prerequisite for deliverable verification and end-to-end testing, impeding milestone sign-off through no fault of the delivery team.",
                 resolution_and_governance="Classified as Dependency Impact. Talent PM triggers blocker escalation; routed to Delivery Manager and PMO Lead to adjust downstream milestone gates day-for-day under the contractual Schedule Relief protocol.",
             ),
@@ -628,7 +628,7 @@ def build_table5_fallback_examples(baseline: StartupKitBaseline, variant: str) -
             ),
             PracticalDecisionExample(
                 classification="Dependency Impact",
-                scenario_description=f"Development on '{deliv_name}' is impeded due to a 5-day outage and delayed access provisioning for '{dep_desc}'.",
+                scenario_description=f"Development on '{deliv_name}' is impeded due to an unplanned outage and delayed access provisioning for '{dep_desc}'.",
                 analysis="The access blocker prevents engineering progress on primary delivery tasks, creating a risk of inefficient hours burn.",
                 resolution_and_governance="Classified as Dependency Impact. Talent PM triggers blocker and pivots team to secondary work packages; Delivery Manager and PMO Lead escalate to Client Sponsor to agree standby or throttle capacity without wasteful burn.",
             ),

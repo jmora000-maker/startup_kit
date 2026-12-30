@@ -91,7 +91,7 @@
       "control_dimension": "Core Dependency Health",
       "governing_rule": "Team requires timely unblocking and environment availability to maintain productive delivery progress and burn efficiency.",
       "boundary_violation_trigger": "External blocker halts active delivery tasks with no immediate secondary work packages available.",
-      "commercial_control_route": "Talent PM pivots team to unblocked work; Delivery Manager and PMO Lead initiate stand-down or capacity throttle if blocker exceeds 3 days."
+      "commercial_control_route": "Talent PM pivots team to unblocked work; Delivery Manager and PMO Lead initiate stand-down or capacity throttle if blocker persists beyond agreed turnaround window."
     }
   ],
   "table4_classification_guide": [
@@ -141,7 +141,7 @@
     },
     {
       "classification": "Dependency Impact",
-      "scenario_description": "Development on 'Architecture Blueprint' is impeded due to a 5-day outage and delayed access provisioning for 'Client cloud VPC access and IAM roles'.",
+      "scenario_description": "Development on 'Architecture Blueprint' is impeded due to an unplanned outage and delayed access provisioning for 'Client cloud VPC access and IAM roles'.",
       "analysis": "The access blocker prevents engineering progress on primary delivery tasks, creating a risk of inefficient hours burn.",
       "resolution_and_governance": "Classified as Dependency Impact. Talent PM triggers blocker and pivots team to secondary work packages; Delivery Manager and PMO Lead escalate to Client Sponsor to agree standby or throttle capacity without wasteful burn."
     }

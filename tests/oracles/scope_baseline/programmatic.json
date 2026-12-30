@@ -91,7 +91,7 @@
       "control_dimension": "Core Dependency Health",
       "governing_rule": "Client PO maintains a continuously-ready backlog (>= 2 sprints of Definition-of-Ready stories) and timely reviews.",
       "boundary_violation_trigger": "Ready backlog drops below 2 sprints or client dependency delays block active sprint execution.",
-      "commercial_control_route": "Product Manager pivots team; Delivery Manager and PMO Lead issue dependency notice and initiate stand-down if blocker exceeds 3 days."
+      "commercial_control_route": "Product Manager pivots team; Delivery Manager and PMO Lead issue dependency notice and initiate stand-down if blocker persists beyond agreed turnaround window."
     }
   ],
   "table4_classification_guide": [
