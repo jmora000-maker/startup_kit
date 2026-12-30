@@ -266,18 +266,40 @@ Because `pg16-private` is private-IP-only, run both `alembic upgrade head` and t
 `scripts/run_brg01_migration.py` (never invoked automatically by the app, deploy scripts, or
 container startup):
 
+**Note (confirmed 2026-12-30):** `gcloud run jobs create --source` and `--set-env-vars-file` are
+**not** available on every gcloud SDK version (both were unrecognized here, and `gcloud components
+update` itself failed with an `Access is denied` error on the DLLs under the SDK's install path —
+a local elevation/file-lock issue, not a project or IAM problem). Rather than chase that, build the
+image manually with Cloud Build and point the job at it with `--image` — this works regardless of
+gcloud version and reuses the exact Artifact Registry repo `deploy-and-verify.ps1`'s own
+`gcloud run deploy --source .` already pushes into (confirmed via
+`gcloud run services describe startup-kit-app --region us-east1 --format="value(spec.template.spec.containers[0].image)"`).
+If `gcloud builds submit` reports that it can't stream logs live (a log-viewer permission/VPC-SC
+limitation, separate from the build itself, which keeps running server-side regardless), poll its
+real status instead of waiting on the stream:
+
 ```powershell
+gcloud builds describe <BUILD_ID> --format="value(status)"
+# once SUCCESS (or FAILURE, then: gcloud builds log <BUILD_ID>):
+```
+
+```powershell
+gcloud builds submit --tag us-east1-docker.pkg.dev/toptal-delivery-apps/cloud-run-source-deploy/brg01-migration:latest .
 gcloud run jobs create brg01-migration `
-  --source . `
+  --image us-east1-docker.pkg.dev/toptal-delivery-apps/cloud-run-source-deploy/brg01-migration:latest `
   --region us-east1 `
   --service-account cloudrun-sa@toptal-delivery-apps.iam.gserviceaccount.com `
   --network=cloudrun-vpc --subnet=cloudrun-subnet --vpc-egress=private-ranges-only `
-  --set-env-vars-file env-vars.yaml `
+  --env-vars-file env-vars.yaml `
   --command python --args scripts/run_brg01_migration.py `
   --max-retries 0
 gcloud run jobs execute brg01-migration --region us-east1 --wait
 gcloud run jobs delete brg01-migration --region us-east1 --quiet
 ```
+
+(On a gcloud install where `--source` and `--set-env-vars-file` do work, the simpler single-step
+form Junie originally documented — `gcloud run jobs create brg01-migration --source . ... --set-env-vars-file env-vars.yaml ...` —
+is equivalent and skips the manual build step.)
 
 `env-vars.yaml` provides `GOOGLE_CLOUD_PROJECT: "toptal-delivery-apps"`; explicit `CLOUD_SQL_*`
 overrides are optional and fall back to the matching defaults in `src/config.py`
