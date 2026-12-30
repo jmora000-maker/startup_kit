@@ -82,6 +82,7 @@ gcloud services list --enabled
 | `cloudbuild.googleapis.com` | Builds the container image from source |
 | `secretmanager.googleapis.com` | Stores the LLM API key and shared secrets outside the image |
 | `drive.googleapis.com` | Saves generated artifacts directly to Toptal Workspace Google Drive in native format (`DEL-01`) |
+| `sqladmin.googleapis.com` | Manages the Cloud SQL instance used for the governance-platform bridge export (`BRG-01`) |
 
 ### If any are missing
 
@@ -219,6 +220,31 @@ foreach ($secret in @("drive-export-refresh-token", "drive-export-client-id", "d
 }
 ```
 
+### Cloud SQL IAM Database Access (BRG-01)
+
+The governance-platform bridge export (`BRG-01`) persists run state to Cloud SQL PostgreSQL 16,
+on the existing shared instance `pg16-private` (database `startup_kit`), which is private-IP-only.
+Rather than a password-based secret, `cloudrun-sa` authenticates via Cloud SQL IAM database
+authentication — no Secret Manager secret is needed for this credential:
+
+```powershell
+gcloud sql users create cloudrun-sa@toptal-delivery-apps.iam `
+  --instance=pg16-private `
+  --type=cloud_iam_service_account
+```
+
+This requires the deploying account to hold `roles/cloudsql.admin` (or equivalent) on the
+project. Confirm the user was created:
+
+```powershell
+gcloud sql users list --instance=pg16-private
+```
+
+The instance has `requireSsl: false` (`sslMode: ALLOW_UNENCRYPTED_AND_ENCRYPTED`) — the app's own
+connection code should request SSL/TLS explicitly rather than rely on the instance to enforce it.
+See `BRG-01` in the Consolidated Spec for the Cloud SQL Python Connector/driver details once the
+implementation lands; this section only covers the infra/identity side, which is confirmed live.
+
 **Never** put the real key value directly in a deploy command, a committed file, or a plain
 `--set-env-vars` value — only ever via `--set-secrets`, which keeps the real value out of Cloud
 Run's own revision metadata and logs.
@@ -241,6 +267,9 @@ gcloud run deploy startup-kit-app `
   --set-secrets DRIVE_EXPORT_REFRESH_TOKEN=drive-export-refresh-token:latest `
   --set-secrets DRIVE_EXPORT_CLIENT_ID=drive-export-client-id:latest `
   --set-secrets DRIVE_EXPORT_CLIENT_SECRET=drive-export-client-secret:latest `
+  --network=cloudrun-vpc `
+  --subnet=cloudrun-subnet `
+  --vpc-egress=private-ranges-only `
   --timeout=1800 `
   --min-instances=2 `
   --session-affinity `
@@ -367,6 +396,9 @@ gcloud run deploy startup-kit-app `
   --set-secrets DRIVE_EXPORT_REFRESH_TOKEN=drive-export-refresh-token:latest `
   --set-secrets DRIVE_EXPORT_CLIENT_ID=drive-export-client-id:latest `
   --set-secrets DRIVE_EXPORT_CLIENT_SECRET=drive-export-client-secret:latest `
+  --network=cloudrun-vpc `
+  --subnet=cloudrun-subnet `
+  --vpc-egress=private-ranges-only `
   --timeout=1800 `
   --min-instances=2 `
   --session-affinity `
@@ -419,6 +451,13 @@ redeploy.
   the deployed container reads the production passphrase from Secret Manager, refusing all generation
   actions to users who do not possess it while leaving fact review and inspection ungated.
 - **`--set-secrets DRIVE_EXPORT_REFRESH_TOKEN=...` / `DRIVE_EXPORT_CLIENT_ID=...` / `DRIVE_EXPORT_CLIENT_SECRET=...`** — **DEL-01:** injects the shared OAuth credentials for internal Toptal Workspace Google Drive native-format export (see Section 4).
+- **`--network=cloudrun-vpc` / `--subnet=cloudrun-subnet` / `--vpc-egress=private-ranges-only`** —
+  **BRG-01:** gives the service Direct VPC egress into the VPC that `pg16-private` (the Cloud SQL
+  instance backing the governance-platform bridge export) is peered into — confirmed via
+  `gcloud sql instances describe`'s `privateNetwork` field matching this exact VPC, not just a
+  similarly-named one. Without this, the service has no path to the instance's private IP at all.
+  `private-ranges-only` routes only RFC1918 traffic through the VPC, leaving internet-bound traffic
+  (e.g. the Anthropic API call) on the normal public path, unaffected.
 - **`--min-instances=2`** — **deviation log, confirmed real:** without this, Cloud Run's default
   (`minScale` unset, i.e. `0`) lets the service scale down to zero containers whenever idle. The
   next request after any idle period then triggers a full cold start — pulling the image, starting
@@ -599,3 +638,18 @@ The repository includes three automated PowerShell helper scripts to manage depl
       Identity-Aware Proxy setup — don't attempt a shared-passphrase/public-access workaround
       again.** IAP remains the right path for a smoother, no-CLI browser experience for
       colleagues, and is still a real, separate piece of future work, not yet started.
+- [x] **`BRG-01` infra confirmed live (2026-12-30):** Cloud SQL instance `pg16-private`
+      (PostgreSQL 16, private-IP-only, database `startup_kit`) confirmed on the exact same VPC
+      (`cloudrun-vpc`) now attached to `startup-kit-app` via Direct VPC egress (not just a
+      similarly-configured one — verified via the instance's own `privateNetwork` field).
+      `cloudrun-sa` added as a Cloud SQL IAM database user (`cloud_iam_service_account` type, no
+      password). `--network=cloudrun-vpc --subnet=cloudrun-subnet --vpc-egress=private-ranges-only`
+      applied via `gcloud run services update` and confirmed via `gcloud run services describe`
+      annotations. **Application code to actually read/write this connection has not been written
+      yet** — this item covers infra/identity only; see `BRG-01` in the Consolidated Spec for
+      current implementation status.
+- [ ] **Known gap:** the one-off `gcloud run services update` that applied the VPC egress flags
+      above was run manually, separately from `deploy-and-verify.ps1`'s own `gcloud run deploy`
+      command (Section 6, now updated above to include the same flags). Confirm the *next* full
+      deploy via the script actually preserves this VPC configuration rather than resetting it,
+      since Section 6's command is now the only place these flags are codified going forward.
