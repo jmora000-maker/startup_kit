@@ -240,10 +240,50 @@ project. Confirm the user was created:
 gcloud sql users list --instance=pg16-private
 ```
 
-The instance has `requireSsl: false` (`sslMode: ALLOW_UNENCRYPTED_AND_ENCRYPTED`) — the app's own
-connection code should request SSL/TLS explicitly rather than rely on the instance to enforce it.
-See `BRG-01` in the Consolidated Spec for the Cloud SQL Python Connector/driver details once the
-implementation lands; this section only covers the infra/identity side, which is confirmed live.
+The instance has `requireSsl: false` (`sslMode: ALLOW_UNENCRYPTED_AND_ENCRYPTED`) — the Cloud SQL
+Python Connector always encrypts connections with TLS 1.3 regardless of that instance-level setting.
+The app connects via `src/storage/cloud_sql_client.py` using `pg8000`, `refresh_strategy="LAZY"`,
+`enable_iam_auth=True`, and `ip_type=IPTypes.PRIVATE`.
+
+#### One-time database grants (run after the initial Alembic migration)
+
+A newly created IAM database user only has `PUBLIC` access until explicit PostgreSQL grants are
+applied. After running the initial Alembic migration (`alembic/versions/0001_initial_brg01_schema.py`),
+run these statements once as a privileged PostgreSQL user in database `startup_kit`:
+
+```sql
+GRANT USAGE ON SCHEMA public TO "cloudrun-sa@toptal-delivery-apps.iam";
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "cloudrun-sa@toptal-delivery-apps.iam";
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "cloudrun-sa@toptal-delivery-apps.iam";
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "cloudrun-sa@toptal-delivery-apps.iam";
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "cloudrun-sa@toptal-delivery-apps.iam";
+```
+
+#### Running the migration and grants via a one-off Cloud Run Job
+
+Because `pg16-private` is private-IP-only, run both `alembic upgrade head` and the idempotent
+`GRANT` statements above from inside `cloudrun-vpc` using the manual entrypoint
+`scripts/run_brg01_migration.py` (never invoked automatically by the app, deploy scripts, or
+container startup):
+
+```powershell
+gcloud run jobs create brg01-migration `
+  --source . `
+  --region us-east1 `
+  --service-account cloudrun-sa@toptal-delivery-apps.iam.gserviceaccount.com `
+  --network=cloudrun-vpc --subnet=cloudrun-subnet --vpc-egress=private-ranges-only `
+  --set-env-vars-file env-vars.yaml `
+  --command python --args scripts/run_brg01_migration.py `
+  --max-retries 0
+gcloud run jobs execute brg01-migration --region us-east1 --wait
+gcloud run jobs delete brg01-migration --region us-east1 --quiet
+```
+
+`env-vars.yaml` provides `GOOGLE_CLOUD_PROJECT: "toptal-delivery-apps"`; explicit `CLOUD_SQL_*`
+overrides are optional and fall back to the matching defaults in `src/config.py`
+(`toptal-delivery-apps:us-east1:pg16-private`, database `startup_kit`, IAM user
+`cloudrun-sa@toptal-delivery-apps.iam`). Re-running the job is safe because both `alembic upgrade
+head` and PostgreSQL `GRANT` statements are idempotent.
 
 **Never** put the real key value directly in a deploy command, a committed file, or a plain
 `--set-env-vars` value — only ever via `--set-secrets`, which keeps the real value out of Cloud
