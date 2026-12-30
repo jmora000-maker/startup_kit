@@ -38,6 +38,9 @@ gcloud run deploy startup-kit-app `
     --set-secrets DRIVE_EXPORT_REFRESH_TOKEN=drive-export-refresh-token:latest `
     --set-secrets DRIVE_EXPORT_CLIENT_ID=drive-export-client-id:latest `
     --set-secrets DRIVE_EXPORT_CLIENT_SECRET=drive-export-client-secret:latest `
+    --network=cloudrun-vpc `
+    --subnet=cloudrun-subnet `
+    --vpc-egress=private-ranges-only `
     --timeout=1800 `
     --min-instances=2 `
     --session-affinity `
