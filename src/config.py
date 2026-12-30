@@ -265,6 +265,16 @@ class AppConfig:
     drive_export_refresh_token: str = _clean_env_str(os.getenv("DRIVE_EXPORT_REFRESH_TOKEN"), "")
     drive_export_client_id: str = _clean_env_str(os.getenv("DRIVE_EXPORT_CLIENT_ID"), "")
     drive_export_client_secret: str = _clean_env_str(os.getenv("DRIVE_EXPORT_CLIENT_SECRET"), "")
+    # BRG-01: Cloud SQL PostgreSQL connection settings (IAM database authentication).
+    gcp_project: str = _clean_env_str(
+        os.getenv("GOOGLE_CLOUD_PROJECT") or os.getenv("GCP_PROJECT"),
+        "toptal-delivery-apps",
+    )
+    cloud_sql_instance_connection_name: str = _clean_env_str(os.getenv("CLOUD_SQL_INSTANCE_CONNECTION_NAME"), "")
+    cloud_sql_region: str = _clean_env_str(os.getenv("CLOUD_SQL_REGION"), "us-east1")
+    cloud_sql_instance_name: str = _clean_env_str(os.getenv("CLOUD_SQL_INSTANCE_NAME"), "pg16-private")
+    cloud_sql_db: str = _clean_env_str(os.getenv("CLOUD_SQL_DB"), "startup_kit")
+    cloud_sql_iam_user: str = _clean_env_str(os.getenv("CLOUD_SQL_IAM_USER"), "")
 
     def __post_init__(self) -> None:
         """HTL-87: Strip whitespace and control characters from all secret and string fields upon instantiation."""
@@ -282,6 +292,18 @@ class AppConfig:
             self.drive_export_client_id = self.drive_export_client_id.strip()
         if isinstance(self.drive_export_client_secret, str):
             self.drive_export_client_secret = self.drive_export_client_secret.strip()
+        if isinstance(self.gcp_project, str):
+            self.gcp_project = self.gcp_project.strip()
+        if isinstance(self.cloud_sql_instance_connection_name, str):
+            self.cloud_sql_instance_connection_name = self.cloud_sql_instance_connection_name.strip()
+        if isinstance(self.cloud_sql_region, str):
+            self.cloud_sql_region = self.cloud_sql_region.strip()
+        if isinstance(self.cloud_sql_instance_name, str):
+            self.cloud_sql_instance_name = self.cloud_sql_instance_name.strip()
+        if isinstance(self.cloud_sql_db, str):
+            self.cloud_sql_db = self.cloud_sql_db.strip()
+        if isinstance(self.cloud_sql_iam_user, str):
+            self.cloud_sql_iam_user = self.cloud_sql_iam_user.strip()
         if isinstance(self.default_provider, str):
             self.default_provider = self.default_provider.strip().lower()
         if isinstance(self.anthropic_model, str):

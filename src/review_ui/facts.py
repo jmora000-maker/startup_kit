@@ -659,4 +659,32 @@ def generate_approved_run(
 
     references = storage.put_generated_files(run_id, written_paths)
     storage.update_status(run_id, "generated", if_state="approved")
+
+    # BRG-01: Additive, non-blocking export of approved run outputs to Cloud SQL PostgreSQL.
+    # Only run when REVIEW_STORAGE_BACKEND == "gcp" so local/dev and offline test runs never
+    # instantiate the Cloud SQL Connector or attempt any network connection.
+    # Firestore remains the source of truth for the review UI; any Cloud SQL error is logged
+    # without failing document generation.
+    from src.config import config
+
+    if config.review_storage_backend == "gcp":
+        try:
+            from src.storage.cloud_sql_client import persist_approved_run
+
+            persist_approved_run(
+                run_id=run_id,
+                run=run,
+                baseline=baseline,
+                result=result,
+                references=references,
+                start_date=start_date,
+            )
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception(
+                "BRG-01 Cloud SQL export failed for run_id=%s; continuing with Firestore/Drive result.",
+                run_id,
+            )
+
     return references, result
