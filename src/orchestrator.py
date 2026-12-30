@@ -656,12 +656,12 @@ class StartupKitController:
             else:
                 progress("generating", "Delivery Workbook")
                 logger.info("Exporting Project Delivery Workbook to %s", out_path)
-                wb_result = export_pmo_workbook(baseline, out_path, start_date=start_date)
+                wb_result = export_pmo_workbook(baseline, out_path, start_date=start_date, llm_client=self.llm_client)
                 wb_model = wb_result.model
                 written_paths.append(wb_result.file_path)
 
         if wb_model is None and (outputs.slides or (outputs.client_deck and not is_programmatic)):
-            wb_model = build_workbook_model(baseline, start_date=start_date)
+            wb_model = build_workbook_model(baseline, start_date=start_date, llm_client=self.llm_client)
 
         if outputs.slides:
             progress("generating", "PS Governance Kickoff")
@@ -908,7 +908,7 @@ class StartupKitController:
             else:
                 progress("generating", "Delivery Workbook")
                 logger.info("Exporting Project Delivery Workbook to %s", export_dir)
-                wb_result = export_pmo_workbook(baseline, export_dir, start_date=start_date)
+                wb_result = export_pmo_workbook(baseline, export_dir, start_date=start_date, llm_client=self.llm_client)
                 written_paths.append(wb_result.file_path)
 
         deck_result: Optional[Union[GovernanceDeckResult, OnboardingDeckResult]] = None

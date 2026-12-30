@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Optional, Dict, Any
+from src.core.interfaces import ILLMClient
 from src.core.models import StartupKitBaseline, ValidationReport
 from src.generators.formatting import sanitize_filename
 from src.generators.pmo_workbook.builder import build_workbook_model
@@ -33,13 +34,14 @@ def export_pmo_workbook(
     baseline: StartupKitBaseline,
     output_dir: Path,
     start_date: Optional[date] = None,
+    llm_client: Optional[ILLMClient] = None,
 ) -> PMOWorkbookResult:
     """Build and save {Project}_Project_Delivery_Workbook.xlsx into output_dir."""
     output_dir.mkdir(parents=True, exist_ok=True)
     clean_name = sanitize_filename(baseline.project_name)
     target_path = output_dir / f"{clean_name}_Project_Delivery_Workbook.xlsx"
 
-    model = build_workbook_model(baseline, start_date=start_date)
+    model = build_workbook_model(baseline, start_date=start_date, llm_client=llm_client)
     saved_path = write_workbook(model, target_path)
 
     task_count = sum(1 for w in model.wbs_rows if w.level == 4)

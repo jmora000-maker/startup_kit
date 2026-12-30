@@ -16,6 +16,7 @@ from src.config import (
     is_tool_reserved_id,
 )
 from src.generators.formatting import ACTION_TAG_REGEX
+from src.core.interfaces import ILLMClient
 from src.core.models import (
     AWARD_DATE_SOURCE_STATED,
     StartupKitBaseline,
@@ -63,6 +64,10 @@ from src.generators.pmo_workbook.rows import (
     WBSRow,
     RAIDRow,
     WorkbookModel,
+)
+from src.generators.pmo_workbook.dependency_extraction import (
+    extract_schedule_dependencies_llm,
+    infer_source_item_id,
 )
 
 logger = logging.getLogger(__name__)
@@ -502,6 +507,7 @@ def build_workbook_model(
     baseline: StartupKitBaseline,
     today: Optional[date] = None,
     start_date: Optional[date] = None,
+    llm_client: Optional[ILLMClient] = None,
 ) -> WorkbookModel:
     """Pure builder that transforms a StartupKitBaseline into a complete WorkbookModel according to v3 spec."""
     if today is None:
@@ -692,45 +698,7 @@ def build_workbook_model(
         if num_match:
             ms_by_num[int(num_match.group(0))] = m
 
-    ms_predecessors: Dict[str, List[str]] = {m.id: [] for m in filtered_milestones}
-    ms_schedule_links: Dict[str, Set[str]] = {m.id: set() for m in filtered_milestones}
-
-    for m in filtered_milestones:
-        dep_texts = list(m.key_dependencies or []) + list(m.critical_path_assumptions or [])
-        for dt in dep_texts:
-            if not dt or not dt.strip():
-                continue
-            # Check if this dependency/assumption is a schedule link (v3 A3)
-            if SCHEDULE_TRIGGER_REGEX.search(dt):
-                # Check for reference to another milestone
-                matched_preds: List[Milestone] = []
-                for other_m in filtered_milestones:
-                    if other_m.id == m.id:
-                        continue
-                    p_other = parsed_phases.get(other_m.id)
-                    p_code = p_other.phase_code.upper() if p_other and p_other.phase_code else ""
-                    p_name = p_other.milestone_name if p_other else ""
-                    p_ws = p_other.workstream_name if p_other else ""
-
-                    # Check phase code (e.g. P1, P2a)
-                    if p_code and re.search(r"\b" + re.escape(p_code) + r"\b", dt, re.IGNORECASE):
-                        matched_preds.append(other_m)
-                    # Check full phase name (e.g. P1 Foundation, P2a Services and Data)
-                    elif p_name and len(p_name) >= 3 and re.search(r"\b" + re.escape(p_name) + r"\b", dt, re.IGNORECASE):
-                        matched_preds.append(other_m)
-                    elif p_ws and len(p_ws) >= 3 and re.search(r"\b" + re.escape(p_ws) + r"\b", dt, re.IGNORECASE):
-                        matched_preds.append(other_m)
-                    # Check Milestone N
-                    elif re.search(r"\b" + re.escape(other_m.id) + r"\b", dt, re.IGNORECASE):
-                        matched_preds.append(other_m)
-
-                if matched_preds:
-                    ms_schedule_links[m.id].add(dt)
-                    for pred_m in matched_preds:
-                        if pred_m.id not in ms_predecessors[m.id]:
-                            ms_predecessors[m.id].append(pred_m.id)
-
-    # Date resolution per milestone
+    # Date resolution per milestone (deterministic arithmetic; independent of predecessors)
     ms_planned_start: Dict[str, Optional[date]] = {}
     ms_planned_finish: Dict[str, Optional[date]] = {}
     ms_date_basis: Dict[str, str] = {}
@@ -799,42 +767,112 @@ def build_workbook_model(
 
     sorted_milestones = sorted(filtered_milestones, key=delivery_sort_key)
 
-    # Sequential-gate predecessors check (v4 A15)
-    sequential_gate_source_id: Optional[str] = None
-    for dep in filtered_deps:
-        if SEQUENTIAL_GATE_REGEX.search(dep.description or ""):
-            sequential_gate_source_id = dep.id
-            break
-    if not sequential_gate_source_id:
-        for m in filtered_milestones:
-            for text in (m.critical_path_assumptions or []) + (m.key_dependencies or []):
-                if SEQUENTIAL_GATE_REGEX.search(text):
-                    id_match = re.search(r'\b(ASM-\d+|DEP-\d+|RSK-\d+|ISS-\d+)\b', text)
-                    if id_match:
-                        sequential_gate_source_id = id_match.group(1)
-                    else:
-                        sequential_gate_source_id = "SOW"
-                    break
-            if sequential_gate_source_id:
-                break
-    if not sequential_gate_source_id and sow_interp:
-        for text in (sow_interp.assumptions or []) + (sow_interp.dependencies or []):
-            if SEQUENTIAL_GATE_REGEX.search(text):
-                sequential_gate_source_id = "SOW"
-                break
-    if not sequential_gate_source_id:
-        for r in filtered_raid_items:
-            if SEQUENTIAL_GATE_REGEX.search(r.description or ""):
-                sequential_gate_source_id = getattr(r, "id", "") or "RAID"
-                break
+    # Predecessors map: milestone_id -> predecessor_milestone_ids (SCH-05: LLM extraction with regex fallback)
+    ms_predecessors: Dict[str, List[str]] = {m.id: [] for m in filtered_milestones}
+    ms_schedule_links: Dict[str, Set[str]] = {m.id: set() for m in filtered_milestones}
 
-    if sequential_gate_source_id:
-        for s_idx in range(1, len(sorted_milestones)):
-            curr_m = sorted_milestones[s_idx]
-            if not ms_predecessors[curr_m.id]:
-                prev_m = sorted_milestones[s_idx - 1]
-                ms_predecessors[curr_m.id].append(prev_m.id)
-                ms_notes[curr_m.id].append(f"Predecessor from sequential-gate assumption ({sequential_gate_source_id})")
+    llm_extraction = extract_schedule_dependencies_llm(
+        sorted_milestones=sorted_milestones,
+        filtered_deps=filtered_deps,
+        sow_interp=sow_interp,
+        filtered_raid_items=filtered_raid_items,
+        llm_client=llm_client,
+    )
+
+    if llm_extraction is not None:
+        ms_by_id: Dict[str, Milestone] = {m.id: m for m in filtered_milestones}
+        for link in llm_extraction.links:
+            if link.predecessor_milestone_id not in ms_predecessors[link.milestone_id]:
+                ms_predecessors[link.milestone_id].append(link.predecessor_milestone_id)
+            if link.link_type == "milestone_acceptance_gate":
+                src_clean = (link.source_text or "").strip()
+                dep_m = ms_by_id.get(link.milestone_id)
+                if dep_m and src_clean:
+                    matched_raw = False
+                    for raw_dep in list(dep_m.key_dependencies or []) + list(dep_m.critical_path_assumptions or []):
+                        if raw_dep and src_clean in raw_dep:
+                            ms_schedule_links[link.milestone_id].add(raw_dep)
+                            matched_raw = True
+                    if not matched_raw:
+                        ms_schedule_links[link.milestone_id].add(src_clean)
+            elif link.link_type == "sequential_gate_assumption":
+                src_id = infer_source_item_id(link)
+                note = f"Predecessor from sequential-gate assumption ({src_id})"
+                if note not in ms_notes[link.milestone_id]:
+                    ms_notes[link.milestone_id].append(note)
+    else:
+        # Deterministic regex fallback (v3 A3 + v4 A15)
+        for m in filtered_milestones:
+            dep_texts = list(m.key_dependencies or []) + list(m.critical_path_assumptions or [])
+            for dt in dep_texts:
+                if not dt or not dt.strip():
+                    continue
+                # Check if this dependency/assumption is a schedule link (v3 A3)
+                if SCHEDULE_TRIGGER_REGEX.search(dt):
+                    # Check for reference to another milestone
+                    matched_preds: List[Milestone] = []
+                    for other_m in filtered_milestones:
+                        if other_m.id == m.id:
+                            continue
+                        p_other = parsed_phases.get(other_m.id)
+                        p_code = p_other.phase_code.upper() if p_other and p_other.phase_code else ""
+                        p_name = p_other.milestone_name if p_other else ""
+                        p_ws = p_other.workstream_name if p_other else ""
+
+                        # Check phase code (e.g. P1, P2a)
+                        if p_code and re.search(r"\b" + re.escape(p_code) + r"\b", dt, re.IGNORECASE):
+                            matched_preds.append(other_m)
+                        # Check full phase name (e.g. P1 Foundation, P2a Services and Data)
+                        elif p_name and len(p_name) >= 3 and re.search(r"\b" + re.escape(p_name) + r"\b", dt, re.IGNORECASE):
+                            matched_preds.append(other_m)
+                        elif p_ws and len(p_ws) >= 3 and re.search(r"\b" + re.escape(p_ws) + r"\b", dt, re.IGNORECASE):
+                            matched_preds.append(other_m)
+                        # Check Milestone N
+                        elif re.search(r"\b" + re.escape(other_m.id) + r"\b", dt, re.IGNORECASE):
+                            matched_preds.append(other_m)
+
+                    if matched_preds:
+                        ms_schedule_links[m.id].add(dt)
+                        for pred_m in matched_preds:
+                            if pred_m.id not in ms_predecessors[m.id]:
+                                ms_predecessors[m.id].append(pred_m.id)
+
+        # Sequential-gate predecessors check (v4 A15)
+        sequential_gate_source_id: Optional[str] = None
+        for dep in filtered_deps:
+            if SEQUENTIAL_GATE_REGEX.search(dep.description or ""):
+                sequential_gate_source_id = dep.id
+                break
+        if not sequential_gate_source_id:
+            for m in filtered_milestones:
+                for text in (m.critical_path_assumptions or []) + (m.key_dependencies or []):
+                    if SEQUENTIAL_GATE_REGEX.search(text):
+                        id_match = re.search(r'\b(ASM-\d+|DEP-\d+|RSK-\d+|ISS-\d+)\b', text)
+                        if id_match:
+                            sequential_gate_source_id = id_match.group(1)
+                        else:
+                            sequential_gate_source_id = "SOW"
+                        break
+                if sequential_gate_source_id:
+                    break
+        if not sequential_gate_source_id and sow_interp:
+            for text in (sow_interp.assumptions or []) + (sow_interp.dependencies or []):
+                if SEQUENTIAL_GATE_REGEX.search(text):
+                    sequential_gate_source_id = "SOW"
+                    break
+        if not sequential_gate_source_id:
+            for r in filtered_raid_items:
+                if SEQUENTIAL_GATE_REGEX.search(r.description or ""):
+                    sequential_gate_source_id = getattr(r, "id", "") or "RAID"
+                    break
+
+        if sequential_gate_source_id:
+            for s_idx in range(1, len(sorted_milestones)):
+                curr_m = sorted_milestones[s_idx]
+                if not ms_predecessors[curr_m.id]:
+                    prev_m = sorted_milestones[s_idx - 1]
+                    ms_predecessors[curr_m.id].append(prev_m.id)
+                    ms_notes[curr_m.id].append(f"Predecessor from sequential-gate assumption ({sequential_gate_source_id})")
 
     # DT-06: Predecessor sanity: drop any predecessor pointing to same or later gate in delivery order
     ms_order_index = {m.id: i for i, m in enumerate(sorted_milestones)}
