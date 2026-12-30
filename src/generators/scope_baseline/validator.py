@@ -67,6 +67,39 @@ REQUIRED_DOCX_HEADINGS = [
     "5. Practical Example Decisions",
 ]
 
+# Shared sentinel emitted by builder._format_context_summary when a grounding field is empty.
+NONE_SPECIFIED_SENTINEL = "None specified"
+
+# Negative list of generic boilerplate phrases flagged in Table 5 scenario_description
+# ONLY when the baseline contains populated grounding facts (BAS-08).
+GENERIC_TABLE5_PHRASE_PATTERNS: List[Tuple[str, str]] = [
+    (r"\breorder(?:ing)?\s+columns?\b", "reorder columns"),
+    (r"\bthe\s+baseline\s+does\s+not\s+list\s+deliverables\b", "the baseline does not list deliverables"),
+    (r"\badditional\s+environment\s+that\s+was\s+never\s+part\s+of\b", "additional environment that was never part of"),
+]
+
+_UNNAMED_AUTHORIZED_DELIVERABLE_PATTERN = re.compile(
+    r"\ban\s+already[- ]authorized\s+(?:milestone\s+)?deliverable\b",
+    re.IGNORECASE,
+)
+
+_GROUNDING_STOPWORDS = frozenset({
+    "about", "above", "across", "after", "again", "against", "along", "among",
+    "around", "baseline", "based", "because", "before", "being", "below",
+    "between", "both", "client", "confirmation", "contract", "contracted",
+    "could", "customer", "deliverable", "deliverables", "delivery", "dependencies",
+    "dependency", "during", "each", "environment", "excluded", "exclusion",
+    "exclusions", "from", "have", "having", "into", "item", "items", "list",
+    "milestone", "milestones", "more", "most", "must", "none", "only", "other",
+    "outside", "over", "package", "phase", "plan", "project", "provided",
+    "providing", "required", "requirements", "review", "scope", "service",
+    "services", "should", "some", "specified", "standard", "stated", "support",
+    "system", "systems", "team", "than", "that", "their", "them", "then", "there",
+    "these", "they", "this", "those", "through", "time", "under", "until", "upon",
+    "using", "very", "what", "when", "where", "which", "while", "will", "with",
+    "within", "without", "work", "would",
+})
+
 
 def _normalize_text(text: str) -> str:
     """Normalize line endings and trim outer whitespace for deterministic comparison."""
@@ -274,10 +307,12 @@ def _check_htl_114_role_attribution(
 
     elif classification in ("Expansion", "Dependency Impact"):
         expected_trigger = "product manager" if is_prog else "talent pm"
-        wrong_trigger = "talent pm triggers" if is_prog else "product manager triggers"
+        wrong_trigger_role = "talent pm" if is_prog else "product manager"
+        trigger_verb_pattern = r"\b(?:triggers?|identifies|identified|flags?|flagged|escalates?|escalated)\b"
         has_dm = "delivery manager" in lower or re.search(r"\bdm\b", lower) is not None
         has_pmo = "pmo lead" in lower
-        if expected_trigger not in lower or "triggers" not in lower:
+        has_expected_trigger = expected_trigger in lower and re.search(trigger_verb_pattern, lower) is not None
+        if not has_expected_trigger:
             expected_label = "Product Manager" if is_prog else "Talent PM"
             findings.append(
                 ScopeBaselineCritiqueFinding(
@@ -285,7 +320,7 @@ def _check_htl_114_role_attribution(
                     target=target,
                     retryable=retryable,
                     field_path=field_path,
-                    message=f"{label} must state that {expected_label} triggers {classification} under {variant}.",
+                    message=f"{label} must state that {expected_label} triggers/identifies {classification} under {variant}.",
                 )
             )
         if not (has_dm and has_pmo):
@@ -298,7 +333,8 @@ def _check_htl_114_role_attribution(
                     message=f"{label} must route {classification} to Delivery Manager (DM) and PMO Lead.",
                 )
             )
-        if wrong_trigger in lower:
+        wrong_match = re.search(rf"\b{re.escape(wrong_trigger_role)}\s+{trigger_verb_pattern}", lower)
+        if wrong_match:
             expected_label = "Product Manager" if is_prog else "Talent PM"
             findings.append(
                 ScopeBaselineCritiqueFinding(
@@ -306,7 +342,7 @@ def _check_htl_114_role_attribution(
                     target=target,
                     retryable=retryable,
                     field_path=field_path,
-                    message=f"{label} uses '{wrong_trigger}' under {variant} (expected {expected_label}).",
+                    message=f"{label} uses '{wrong_match.group(0)}' under {variant} (expected {expected_label}).",
                 )
             )
 
@@ -540,6 +576,249 @@ def _check_cross_table_table5_grounding(
     return findings
 
 
+def _clean_grounding_items(items: Sequence[object]) -> List[str]:
+    """Filter empty, sentinel, and [CONFIRMATION...] strings (mirrors builder._format_context_summary)."""
+    result: List[str] = []
+    for x in items:
+        s = str(x).strip()
+        if not s or s == NONE_SPECIFIED_SENTINEL or s.startswith("[CONFIRMATION"):
+            continue
+        result.append(s)
+    return result
+
+
+def has_populated_table5_grounding(baseline: StartupKitBaseline) -> bool:
+    """Return True if at least one of the 5 core Table 5 grounding fields is non-sentinel.
+
+    Mirrors the 5 fields formatted in builder.py:
+    high_level_scope, platform_commitments, deliverables_summary, exclusions_summary,
+    and dependencies_summary. When all 5 evaluate to NONE_SPECIFIED_SENTINEL, Table 5
+    grounding checks are skipped completely.
+    """
+    charter = baseline.charter
+    sow_int = baseline.sow_interpretation
+
+    high_level_scope = _clean_grounding_items(charter.high_level_scope if charter else [])
+    platform_commitments = _clean_grounding_items(
+        sow_int.platform_environment_commitments if sow_int else []
+    )
+    if baseline.deliverables:
+        deliv_items = _clean_grounding_items(
+            [f"{d.id}: {d.name}" for d in baseline.deliverables if (d.id or d.name)]
+        )
+    else:
+        deliv_items = _clean_grounding_items(charter.key_deliverables_summary if charter else [])
+    excl_items = _clean_grounding_items(
+        (charter.exclusions if charter else []) + (sow_int.out_of_scope_items if sow_int else [])
+    )
+    if baseline.dependencies_assumptions:
+        dep_items = _clean_grounding_items(
+            [f"{d.id}: {d.description}" for d in baseline.dependencies_assumptions if (d.id or d.description)]
+        )
+    else:
+        dep_items = _clean_grounding_items(sow_int.dependencies if sow_int else [])
+
+    return bool(high_level_scope or platform_commitments or deliv_items or excl_items or dep_items)
+
+
+def _extract_grounding_entities(
+    baseline: StartupKitBaseline,
+) -> List[Tuple[str, List[str], List[str], List[str]]]:
+    """Extract matchable project entities from the 5 Table 5 grounding fields.
+
+    Returns tuples of (canonical_label, ids, exact_phrases, distinctive_acronyms).
+    """
+    entities: List[Tuple[str, List[str], List[str], List[str]]] = []
+    charter = baseline.charter
+    sow_int = baseline.sow_interpretation
+
+    def _add(canonical: str, ids: List[str], phrases: List[str]) -> None:
+        clean_canon = canonical.strip()
+        if not clean_canon or clean_canon.startswith("[CONFIRMATION") or clean_canon == NONE_SPECIFIED_SENTINEL:
+            return
+        clean_ids = [i.strip() for i in ids if i and i.strip() and not i.strip().startswith("[CONFIRMATION")]
+        clean_phrases = [p.strip() for p in phrases if p and len(p.strip()) >= 4 and not p.strip().startswith("[CONFIRMATION")]
+        acronyms: List[str] = []
+        for p in clean_phrases:
+            for acr in re.findall(r"\b[A-Z][A-Z0-9]{2,}\b", p):
+                if acr not in acronyms and acr not in ("THE", "AND", "FOR", "NOT", "TBD", "NTE", "SOW", "PMO", "PDF", "CSV"):
+                    acronyms.append(acr)
+        if clean_ids or clean_phrases:
+            entities.append((clean_canon, clean_ids, clean_phrases, acronyms))
+
+    if baseline.deliverables:
+        for d in baseline.deliverables:
+            label = d.id or d.name
+            if not label:
+                continue
+            phrases = [p for p in (d.name,) if p]
+            ids = [d.id] if d.id else []
+            _add(label, ids, phrases)
+    elif charter and charter.key_deliverables_summary:
+        for item in _clean_grounding_items(charter.key_deliverables_summary):
+            m = re.match(r"^([A-Z]{2,5}-\d+)\s*:\s*(.+)$", item)
+            if m:
+                _add(m.group(1), [m.group(1)], [m.group(2)])
+            else:
+                _add(item, [], [item])
+
+    if baseline.dependencies_assumptions:
+        for dep in baseline.dependencies_assumptions:
+            label = dep.id or dep.description
+            if not label:
+                continue
+            ids = [dep.id] if dep.id else []
+            phrases = [dep.description] if dep.description else []
+            _add(label, ids, phrases)
+    elif sow_int and sow_int.dependencies:
+        for dep in _clean_grounding_items(sow_int.dependencies):
+            _add(dep, [], [dep])
+
+    if sow_int and sow_int.platform_environment_commitments:
+        for plat in _clean_grounding_items(sow_int.platform_environment_commitments):
+            _add(plat, [], [plat])
+
+    if charter and charter.high_level_scope:
+        for item in _clean_grounding_items(charter.high_level_scope):
+            _add(item, [], [item])
+
+    for excl in _clean_grounding_items(
+        (charter.exclusions if charter else []) + (sow_int.out_of_scope_items if sow_int else [])
+    ):
+        _add(excl, [], [excl])
+
+    return entities
+
+
+def _match_entities_in_text(
+    text: str,
+    entities: Sequence[Tuple[str, List[str], List[str], List[str]]],
+) -> List[str]:
+    """Return canonical labels of baseline entities matched in text."""
+    if not text:
+        return []
+    text_lower = text.lower()
+    matched: List[str] = []
+    seen = set()
+
+    for canonical, ids, phrases, acronyms in entities:
+        is_hit = False
+        for ent_id in ids:
+            if re.search(rf"\b{re.escape(ent_id)}\b", text, re.IGNORECASE):
+                is_hit = True
+                break
+        if not is_hit:
+            for phrase in phrases:
+                if phrase.lower() in text_lower:
+                    is_hit = True
+                    break
+        if not is_hit:
+            for acr in acronyms:
+                if re.search(rf"\b{re.escape(acr)}\b", text):
+                    is_hit = True
+                    break
+        if not is_hit:
+            text_tokens = set(re.findall(r"\b[a-z0-9]{4,}\b", text_lower)) - _GROUNDING_STOPWORDS
+            for phrase in phrases:
+                p_tokens = set(re.findall(r"\b[a-z0-9]{4,}\b", phrase.lower())) - _GROUNDING_STOPWORDS
+                if len(p_tokens) >= 2 and len(text_tokens & p_tokens) >= 2:
+                    is_hit = True
+                    break
+        if is_hit and canonical not in seen:
+            seen.add(canonical)
+            matched.append(canonical)
+
+    return matched
+
+
+def critique_table5_grounding(
+    examples: Sequence[PracticalDecisionExample],
+    baseline: StartupKitBaseline,
+) -> List[ScopeBaselineCritiqueFinding]:
+    """BAS-08: Verify Table 5 scenarios are grounded in distinct project entities (retryable=True).
+
+    Skipped entirely when all 5 core grounding fields are empty / 'None specified'.
+    """
+    if not has_populated_table5_grounding(baseline):
+        return []
+
+    entities = _extract_grounding_entities(baseline)
+    if not entities:
+        return []
+
+    findings: List[ScopeBaselineCritiqueFinding] = []
+    all_distinct_entities: set = set()
+    available_labels = [e[0] for e in entities[:8]]
+    sample_hint = ", ".join(available_labels)
+
+    for idx, ex in enumerate(examples):
+        desc = ex.scenario_description or ""
+        matched = _match_entities_in_text(desc, entities)
+        all_distinct_entities.update(matched)
+        field_path = f"table5_examples[{idx}:{ex.classification}].scenario_description"
+
+        if not matched:
+            findings.append(
+                ScopeBaselineCritiqueFinding(
+                    check_id="BAS-08",
+                    target="table5",
+                    retryable=True,
+                    field_path=field_path,
+                    message=(
+                        f"Table 5 '{ex.classification}' scenario_description does not cite any concrete "
+                        f"project entity from the baseline (e.g., {sample_hint})."
+                    ),
+                )
+            )
+            if _UNNAMED_AUTHORIZED_DELIVERABLE_PATTERN.search(desc):
+                findings.append(
+                    ScopeBaselineCritiqueFinding(
+                        check_id="BAS-08",
+                        target="table5",
+                        retryable=True,
+                        field_path=field_path,
+                        message=(
+                            f"Table 5 '{ex.classification}' scenario_description uses generic phrase "
+                            f"'an already-authorized deliverable' without naming a specific project deliverable."
+                        ),
+                    )
+                )
+
+        for pat, label in GENERIC_TABLE5_PHRASE_PATTERNS:
+            if re.search(pat, desc, re.IGNORECASE):
+                findings.append(
+                    ScopeBaselineCritiqueFinding(
+                        check_id="BAS-08",
+                        target="table5",
+                        retryable=True,
+                        field_path=field_path,
+                        message=(
+                            f"Table 5 '{ex.classification}' scenario_description contains generic "
+                            f"boilerplate phrasing ('{label}') despite populated baseline grounding facts."
+                        ),
+                    )
+                )
+
+    unique_available = {e[0] for e in entities}
+    if len(examples) >= 2 and len(unique_available) >= 2 and len(all_distinct_entities) < 2:
+        findings.append(
+            ScopeBaselineCritiqueFinding(
+                check_id="BAS-08",
+                target="table5",
+                retryable=True,
+                field_path="table5_examples",
+                message=(
+                    f"Table 5 scenarios collectively reference fewer than 2 distinct project entities "
+                    f"(found {sorted(all_distinct_entities) or ['none']}). Distribute scenarios across "
+                    f"at least 2-3 distinct deliverables, dependencies, exclusions, or platforms "
+                    f"(e.g., {sample_hint})."
+                ),
+            )
+        )
+
+    return findings
+
+
 def critique_table5_examples(
     examples: List[PracticalDecisionExample],
     variant: str,
@@ -592,6 +871,9 @@ def critique_table5_examples(
 
     if doc_model is not None:
         findings.extend(_check_cross_table_table5_grounding(examples, doc_model))
+
+    if baseline is not None:
+        findings.extend(critique_table5_grounding(examples, baseline))
 
     return findings
 

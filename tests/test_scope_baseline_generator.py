@@ -362,3 +362,282 @@ def test_bas04_single_contract_variant_per_run(contract_type: str, expected_slug
             assert marker not in full_text, (
                 f"Found {other_variant} marker {marker!r} leaking into {contract_type} Scope Baseline"
             )
+
+
+@pytest.mark.parametrize("variant", ["Fixed Bid", "Time and Materials", "Programmatic"])
+def test_bas08_prompt_enrichment_and_variant_trimming(variant: str):
+    """BAS-08 Part A: Table 5 prompt includes full metadata and only the matching Rule 4 framing block."""
+    from src.generators.scope_baseline.builder import COMMERCIAL_FRAMING_RULES
+
+    baseline = _create_sample_baseline(variant)
+    baseline.dependencies_assumptions[0].owner = "Client Cloud Lead"
+    baseline.dependencies_assumptions[0].required_validation_date = "2027-01-15"
+
+    captured_prompts = []
+
+    class CapturingLLMClient:
+        def generate_structured(self, prompt, schema, system_prompt=None):
+            captured_prompts.append(prompt)
+            if variant == "Programmatic":
+                res_clar = "Product Manager leads Clarification within active sprint; Delivery Manager supports and PMO Lead is informed."
+                res_repri = "Client PO decides swap and Product Manager confirms capacity; no Change Order required."
+                res_exp = "Product Manager triggers event; routed to Delivery Manager and PMO Lead for scope review and retainer amendment."
+                res_dep = "Product Manager triggers blocker; routed to Delivery Manager and PMO Lead to initiate stand-down protocol."
+            elif variant == "Fixed Bid":
+                res_clar = "Talent PM leads resolution (Delivery Manager supporting); logged in Decision Log with zero cost impact."
+                res_repri = "Talent PM leads trade-off (Delivery Manager supporting); logged in Decision Log with no milestone date change."
+                res_exp = "Talent PM triggers event; routed to Delivery Manager and PMO Lead to draft formal Change Order."
+                res_dep = "Talent PM triggers blocker; routed to Delivery Manager and PMO Lead to enact day-for-day Schedule Relief."
+            else:
+                res_clar = "Talent PM leads resolution (Delivery Manager supporting); logged in Decision Log."
+                res_repri = "Talent PM leads trade-off within authorized weekly capacity (Delivery Manager supporting)."
+                res_exp = "Talent PM triggers event; routed to Delivery Manager and PMO Lead for Work Authorization."
+                res_dep = "Talent PM triggers blocker; routed to Delivery Manager and PMO Lead to agree standby."
+            return ScopeBaselineTable5Extraction(
+                examples=[
+                    PracticalDecisionExample(
+                        classification="Clarification",
+                        scenario_description="Adjusting field formatting in DEL-01 Architecture Blueprint.",
+                        analysis="Refinement inside the authorized deliverable boundary.",
+                        resolution_and_governance=res_clar,
+                    ),
+                    PracticalDecisionExample(
+                        classification="Reprioritization",
+                        scenario_description="Swapping two validation tasks inside DEL-02 Pipeline MVP.",
+                        analysis="Equivalent complexity trade-off inside the authorized scope envelope.",
+                        resolution_and_governance=res_repri,
+                    ),
+                    PracticalDecisionExample(
+                        classification="Expansion",
+                        scenario_description="Client asks to add Third-party ERP integration.",
+                        analysis="Explicitly excluded from the authorized baseline.",
+                        resolution_and_governance=res_exp,
+                    ),
+                    PracticalDecisionExample(
+                        classification="Dependency Impact",
+                        scenario_description="DEP-01 client cloud VPC access is delayed.",
+                        analysis="Blocks downstream integration validation.",
+                        resolution_and_governance=res_dep,
+                    ),
+                ]
+            )
+
+    build_scope_baseline_document(baseline, llm_client=CapturingLLMClient())
+    assert len(captured_prompts) == 1
+    prompt = captured_prompts[0]
+
+    # Enriched deliverable description & dependency metadata
+    assert "Technical architecture document and data flow diagrams" in prompt
+    assert "Production-ready ingestion pipeline with automated unit testing" in prompt
+    assert "DEP-01 (Dependency): Client cloud VPC access and IAM roles" in prompt
+    assert "owner=Client Cloud Lead" in prompt
+    assert "target_date=2027-01-15" in prompt
+    assert "impact=Deployment delayed; milestone gate blocked" in prompt
+
+    # New charter & governance context fields
+    assert "Governance Tier: Partnered" in prompt
+    assert "Problem Statement: Legacy data pipeline throughput is insufficient" in prompt
+    assert "Delivery Objectives: Deploy pilot pipeline; Validate ingestion latency < 5 minutes" in prompt
+
+    # Rule 1 Expansion mentions Programmatic alongside Fixed Bid and T&M
+    assert "Retainer Amendment (Programmatic)" in prompt
+
+    # Rule 3 anti-boilerplate instructions
+    assert "DISTINCT project entities" in prompt
+    assert "Do NOT copy the Rule 1-4 archetype wording verbatim" in prompt
+    assert 'When grounding fields are genuinely "None specified"' in prompt
+
+    # Rule 4 includes ONLY the matching variant's framing rule
+    assert COMMERCIAL_FRAMING_RULES[variant] in prompt
+    for other_variant, other_rule in COMMERCIAL_FRAMING_RULES.items():
+        if other_variant != variant:
+            assert other_rule not in prompt
+
+
+def test_bas08_grounding_flags_generic_and_reused_entity_and_retries():
+    """BAS-08 Part B: generic boilerplate and single-entity reuse trigger retryable BAS-08 findings."""
+    from src.generators.scope_baseline.validator import critique_table5_grounding
+
+    baseline = _create_sample_baseline("Fixed Bid")
+
+    def _make_examples(d_clar: str, d_repri: str, d_exp: str, d_dep: str) -> ScopeBaselineTable5Extraction:
+        return ScopeBaselineTable5Extraction(
+            examples=[
+                PracticalDecisionExample(
+                    classification="Clarification",
+                    scenario_description=d_clar,
+                    analysis="Minor refinement within authorized scope.",
+                    resolution_and_governance="Talent PM leads resolution (Delivery Manager supporting); logged in Decision Log.",
+                ),
+                PracticalDecisionExample(
+                    classification="Reprioritization",
+                    scenario_description=d_repri,
+                    analysis="Equivalent effort trade-off inside authorized envelope.",
+                    resolution_and_governance="Talent PM leads trade-off (Delivery Manager supporting); logged in Decision Log.",
+                ),
+                PracticalDecisionExample(
+                    classification="Expansion",
+                    scenario_description=d_exp,
+                    analysis="Outside the stated baseline boundary.",
+                    resolution_and_governance="Talent PM triggers event; routed to Delivery Manager and PMO Lead for formal Change Order.",
+                ),
+                PracticalDecisionExample(
+                    classification="Dependency Impact",
+                    scenario_description=d_dep,
+                    analysis="External blocker impacting verification.",
+                    resolution_and_governance="Talent PM triggers blocker; routed to Delivery Manager and PMO Lead for Schedule Relief.",
+                ),
+            ]
+        )
+
+    # Attempt 1: Generic boilerplate (zero project entities + negative-list phrases)
+    generic_payload = _make_examples(
+        "Stakeholder asks to reorder columns in an already-authorized deliverable.",
+        "Stakeholder asks to swap two generic tasks; the baseline does not list deliverables.",
+        "Sponsor asks for an additional environment that was never part of the plan.",
+        "Client delays access provisioning past kickoff.",
+    )
+    generic_findings = critique_table5_grounding(generic_payload.examples, baseline)
+    assert all(f.check_id == "BAS-08" and f.retryable for f in generic_findings)
+    assert any("reorder columns" in f.message for f in generic_findings)
+    assert any("already-authorized deliverable" in f.message for f in generic_findings)
+    assert any("baseline does not list deliverables" in f.message for f in generic_findings)
+    assert any("additional environment that was never part of" in f.message for f in generic_findings)
+    assert any("fewer than 2 distinct project entities" in f.message for f in generic_findings)
+
+    # Attempt 2: Single entity (DEL-01) reused across all 4 rows
+    reused_payload = _make_examples(
+        "Adjusting diagram labels inside DEL-01.",
+        "Reordering review sections inside DEL-01.",
+        "Extending DEL-01 with unapproved reporting widgets.",
+        "Waiting on client feedback to finalize DEL-01.",
+    )
+    reused_findings = critique_table5_grounding(reused_payload.examples, baseline)
+    assert len(reused_findings) == 1
+    assert reused_findings[0].check_id == "BAS-08"
+    assert reused_findings[0].retryable is True
+    assert "fewer than 2 distinct project entities" in reused_findings[0].message
+
+    # Attempt 3: Grounded across distinct entities -> passes cleanly
+    valid_payload = _make_examples(
+        "Adjusting schema validation formatting for DEL-01 Architecture Blueprint.",
+        "Reordering automated unit test checks inside DEL-02 Pipeline MVP.",
+        "Sponsor requests adding Third-party ERP integration outside baseline.",
+        "DEP-01 client cloud VPC access is delayed past the target date.",
+    )
+    assert critique_table5_grounding(valid_payload.examples, baseline) == []
+
+    # Verify full retry loop appends BAS-08 critique feedback and succeeds on attempt 3
+    responses = [generic_payload, reused_payload, valid_payload]
+    seen_prompts = []
+
+    class RetryingLLMClient:
+        def generate_structured(self, prompt, schema, system_prompt=None):
+            seen_prompts.append(prompt)
+            return responses[len(seen_prompts) - 1]
+
+    doc_model = build_scope_baseline_document(
+        baseline, llm_client=RetryingLLMClient(), max_retries=2
+    )
+    assert len(seen_prompts) == 3
+    assert "CRITIQUE FEEDBACK FROM PREVIOUS ATTEMPT (Retry #1" in seen_prompts[1]
+    assert "[BAS-08]" in seen_prompts[1]
+    assert "CRITIQUE FEEDBACK FROM PREVIOUS ATTEMPT (Retry #2" in seen_prompts[2]
+    assert "fewer than 2 distinct project entities" in seen_prompts[2]
+    assert doc_model.table5_examples == valid_payload.examples
+
+
+def test_bas08_sparse_cached_fixtures_skip_grounding_check():
+    """BAS-08 Part B/C: all 6 sparse cached fixtures trigger zero BAS-08 findings/retries."""
+    import json
+    from src.generators.scope_baseline.validator import (
+        critique_table5_grounding,
+        has_populated_table5_grounding,
+    )
+
+    cache_dir = Path("tests/fixtures/llm_cache")
+    cache_files = []
+    for candidate in sorted(cache_dir.glob("*.json")):
+        payload = json.loads(candidate.read_text(encoding="utf-8"))
+        if payload.get("schema_name") == "ScopeBaselineTable5Extraction":
+            cache_files.append((candidate, payload))
+    assert len(cache_files) == 6, f"Expected 6 cached Table 5 fixtures, found {len(cache_files)}"
+
+    for cache_path, payload in cache_files:
+        prompt_text = payload["prompt"]
+        # Confirm fixture is indeed a sparse all-'None specified' baseline
+        for field_label in (
+            "- Authorized Scope: None specified",
+            "- Target Platforms / Environments: None specified",
+            "- Key Deliverables: None specified",
+            "- Stated Exclusions & Out-of-Scope: None specified",
+            "- Key Dependencies & Client Obligations: None specified",
+        ):
+            assert field_label in prompt_text, f"{cache_path.name} missing {field_label}"
+
+        parsed = ScopeBaselineTable5Extraction.model_validate(payload["response"])
+        sparse_baseline = StartupKitBaseline(
+            project_name="Sparse Test Project",
+            contract_type="Fixed Bid",
+            charter=ProjectStartupCharter(
+                project_name="Sparse Test Project",
+                client_name="Sparse Client",
+                contract_type="Fixed Bid",
+            ),
+            sow_interpretation=SOWInterpretationSummary(),
+        )
+        assert has_populated_table5_grounding(sparse_baseline) is False
+        assert critique_table5_grounding(parsed.examples, sparse_baseline) == []
+
+    # Sanity check: the very same sparse response IS flagged when run against a populated baseline
+    populated = _create_sample_baseline("Fixed Bid")
+    first_parsed = ScopeBaselineTable5Extraction.model_validate(cache_files[0][1]["response"])
+    assert has_populated_table5_grounding(populated) is True
+    assert len(critique_table5_grounding(first_parsed.examples, populated)) > 0
+
+
+def test_htl_114_accepts_identifies_verb_and_rejects_wrong_role():
+    """HTL-114 out-of-envelope check accepts natural trigger synonyms (e.g. 'identifies') used in real outputs."""
+    from src.generators.scope_baseline.validator import _check_htl_114_role_attribution
+
+    # Fixed Bid / Talent PM using 'identifies' (real Carrier Smart Home phrasing)
+    assert _check_htl_114_role_attribution(
+        classification="Expansion",
+        text="The Talent PM identifies the request as out of envelope and routes it to the Delivery Manager and PMO Lead.",
+        variant="Fixed Bid",
+        target="table5",
+        retryable=True,
+        label="Table 5 'Expansion' resolution_and_governance",
+    ) == []
+
+    # Programmatic / Product Manager (Programmatic) using 'identifies'
+    assert _check_htl_114_role_attribution(
+        classification="Dependency Impact",
+        text="The Product Manager (Programmatic) identifies the blocker and escalates to the Delivery Manager and PMO Lead.",
+        variant="Programmatic",
+        target="table5",
+        retryable=True,
+        label="Table 5 'Dependency Impact' resolution_and_governance",
+    ) == []
+
+    # Wrong role using 'identifies' must still be flagged
+    wrong_findings = _check_htl_114_role_attribution(
+        classification="Expansion",
+        text="The Product Manager identifies the expansion and routes it to the Delivery Manager and PMO Lead.",
+        variant="Fixed Bid",
+        target="table5",
+        retryable=True,
+        label="Table 5 'Expansion' resolution_and_governance",
+    )
+    assert any(f.check_id == "HTL-114" and "product manager identifies" in f.message.lower() for f in wrong_findings)
+
+    # Missing DM/PMO Lead routing must still be flagged
+    unrouted_findings = _check_htl_114_role_attribution(
+        classification="Dependency Impact",
+        text="The Talent PM identifies the blocker and pauses work.",
+        variant="Fixed Bid",
+        target="table5",
+        retryable=True,
+        label="Table 5 'Dependency Impact' resolution_and_governance",
+    )
+    assert any(f.check_id == "HTL-114" and "delivery manager" in f.message.lower() for f in unrouted_findings)
