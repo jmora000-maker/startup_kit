@@ -7,6 +7,7 @@ from typing import Optional, Dict, Any
 from src.core.models import StartupKitBaseline, ValidationReport
 from src.generators.formatting import sanitize_filename
 from src.generators.pmo_workbook.builder import build_workbook_model
+from src.generators.pmo_workbook.rows import WorkbookModel
 from src.generators.pmo_workbook.writer import write_workbook
 
 
@@ -25,6 +26,7 @@ class PMOWorkbookResult:
     evidence_flags: int = 0
     traceability: Dict[str, Any] = field(default_factory=dict)
     validation: Optional[ValidationReport] = None
+    model: Optional[WorkbookModel] = None
 
 
 def export_pmo_workbook(
@@ -59,6 +61,7 @@ def export_pmo_workbook(
         evidence_flags=model.evidence_flags_count,
         traceability=model.traceability,
         validation=getattr(baseline, "validation_report", None),
+        model=model,
     )
 
 

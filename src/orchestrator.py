@@ -47,6 +47,8 @@ from src.llm.parsers import (
 from src.llm.aggregator import BaselineAggregator
 from src.generators.docx_generator import DocxGenerator
 from src.generators.pmo_workbook import export_pmo_workbook, PMOWorkbookResult
+from src.generators.pmo_workbook.builder import build_workbook_model
+from src.generators.pmo_workbook.rows import WorkbookModel
 from src.generators.onboarding_deck import export_onboarding_deck, OnboardingDeckResult
 from src.generators.governance_deck import export_governance_deck, GovernanceDeckResult
 from src.generators.client_deck import export_client_deck, ClientDeckResult
@@ -644,27 +646,34 @@ class StartupKitController:
             progress("generating", "Readiness Checklist")
             logger.info("Readiness Checklist deliverable generation skipped (discontinued per OUT-13a)")
 
+        contract_type_clean = (baseline.contract_type or "").strip().lower()
+        is_programmatic = "programmatic" in contract_type_clean or "retainer" in contract_type_clean
+        wb_model: Optional[WorkbookModel] = None
+
         if outputs.workbook:
-            contract_type_clean = (baseline.contract_type or "").strip().lower()
-            if "programmatic" in contract_type_clean or "retainer" in contract_type_clean:
+            if is_programmatic:
                 logger.info("Skipping PMO Delivery Workbook export: not applicable to Programmatic commercial model (HTL-115).")
             else:
                 progress("generating", "Delivery Workbook")
                 logger.info("Exporting Project Delivery Workbook to %s", out_path)
                 wb_result = export_pmo_workbook(baseline, out_path, start_date=start_date)
+                wb_model = wb_result.model
                 written_paths.append(wb_result.file_path)
+
+        if wb_model is None and (outputs.slides or (outputs.client_deck and not is_programmatic)):
+            wb_model = build_workbook_model(baseline, start_date=start_date)
 
         if outputs.slides:
             progress("generating", "PS Governance Kickoff")
             logger.info("Exporting PS Governance Kickoff Deck to %s", out_path)
-            deck_result = export_governance_deck(baseline, out_path, llm_client=self.llm_client)
+            deck_result = export_governance_deck(baseline, out_path, wb=wb_model, llm_client=self.llm_client)
             written_paths.append(deck_result.file_path)
             written_paths.append(deck_result.manifest_path)
 
         if outputs.client_deck:
             progress("generating", "Client Kickoff Deck")
             logger.info("Exporting Client Kickoff Deck to %s", out_path)
-            client_deck_result = export_client_deck(baseline, out_path, llm_client=self.llm_client)
+            client_deck_result = export_client_deck(baseline, out_path, wb=wb_model, llm_client=self.llm_client)
             written_paths.append(client_deck_result.file_path)
             written_paths.append(client_deck_result.manifest_path)
 

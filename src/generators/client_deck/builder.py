@@ -12,6 +12,7 @@ from src.core.models import (
 from src.config import strip_deliverable_boilerplate
 from src.generators.kit_values import kit_header_values
 from src.generators.pmo_workbook.builder import build_workbook_model
+from src.generators.pmo_workbook.rows import WorkbookModel
 from src.generators.pmo_workbook.workstreams import parse_milestone_phase
 from src.generators.client_deck.spec import (
     ClientDeckModel,
@@ -213,6 +214,7 @@ def _is_duplicate_scope_item(candidate: str, existing_items: List[str], threshol
 def build_slide6_model(
     baseline: StartupKitBaseline,
     llm_client: Optional[ILLMClient] = None,
+    wb: Optional[WorkbookModel] = None,
 ) -> Slide6Model:
     """Build Slide 6 model (What We Will Deliver / Focus) using canonical PMO Workbook schedule rows or agile workstreams (HTL-49 / HTL-50 / HTL-116)."""
     is_programmatic = bool(baseline.contract_type and any(k in baseline.contract_type.strip().lower() for k in ("programmatic", "retainer")))
@@ -390,7 +392,8 @@ def build_slide6_model(
                 )
             )
     else:
-        wb = build_workbook_model(baseline)
+        if wb is None:
+            wb = build_workbook_model(baseline)
         names = {d.id: (d.name or d.description) for d in (baseline.deliverables or [])}
         m_dict = {m.id: m for m in (baseline.milestones or [])}
         level2 = [r for r in wb.schedule_rows if r.row_type == "Milestone"]
@@ -695,12 +698,13 @@ def build_slide15_model(baseline: StartupKitBaseline) -> Slide15Model:
 def build_client_deck_model(
     baseline: StartupKitBaseline,
     llm_client: Optional[ILLMClient] = None,
+    wb: Optional[WorkbookModel] = None,
 ) -> ClientDeckModel:
     """Build complete ClientDeckModel and populate trace manifest."""
     project_name = baseline.project_name or "Project Baseline"
     slide1 = build_slide1_model(baseline)
     slide5 = build_slide5_model(baseline, llm_client=llm_client)
-    slide6 = build_slide6_model(baseline, llm_client=llm_client)
+    slide6 = build_slide6_model(baseline, llm_client=llm_client, wb=wb)
     slide12 = build_slide12_model(baseline)
     slide15 = build_slide15_model(baseline)
 

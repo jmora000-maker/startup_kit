@@ -82,9 +82,10 @@ def build_slide13_model(
 def build_slide14_model(
     baseline: StartupKitBaseline,
     llm_client: Optional[ILLMClient] = None,
+    wb: Optional[WorkbookModel] = None,
 ) -> Slide14DeliverModel:
     """Build Slide 14 model (What We Will Deliver) reusing client deck slide 6 extraction (HTL-72)."""
-    s6 = client_build_slide6_model(baseline, llm_client=llm_client)
+    s6 = client_build_slide6_model(baseline, llm_client=llm_client, wb=wb)
     ws_blocks = [
         WorkstreamBlock(
             title=ws.title,
@@ -1059,7 +1060,7 @@ def build_governance_deck_model(
     slide1 = build_slide1_model(baseline)
     slide11 = build_slide11_model(baseline)
     slide13 = build_slide13_model(baseline, llm_client=llm_client)
-    slide14 = build_slide14_model(baseline, llm_client=llm_client)
+    slide14 = build_slide14_model(baseline, llm_client=llm_client, wb=wb)
     slide14_overview = build_slide14_overview_model(baseline)
     slide15 = build_slide15_model(baseline, wb=wb)
     slide16 = build_slide16_model(baseline)
