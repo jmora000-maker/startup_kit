@@ -715,3 +715,162 @@ The repository includes three automated PowerShell helper scripts to manage depl
       command (Section 6, now updated above to include the same flags). Confirm the *next* full
       deploy via the script actually preserves this VPC configuration rather than resetting it,
       since Section 6's command is now the only place these flags are codified going forward.
+
+---
+
+## 10. Schema Migration Playbook (Cloud SQL, private-IP instance)
+
+This numbered runbook generalizes the live-verified process used for `BRG-01`'s initial Cloud SQL
+migration (`alembic/versions/0001_initial_brg01_schema.py`, `scripts/run_brg01_migration.py`, and
+`scripts/check_brg01_row_counts.py`). Reuse it for future schema changes so you do not have to
+rediscover the same environment or Alembic gotchas.
+
+### 1. Why a one-off Cloud Run Job, not a local run
+
+`pg16-private` is private-IP-only; a laptop has no network path into `cloudrun-vpc`. Do not try to
+run Alembic locally against the production instance. Instead, run migrations through a dedicated,
+one-off **Cloud Run Job** that uses the same container image, service account
+(`cloudrun-sa@toptal-delivery-apps.iam.gserviceaccount.com`), and Direct VPC egress
+(`--network=cloudrun-vpc --subnet=cloudrun-subnet --vpc-egress=private-ranges-only`) as the main
+`startup-kit-app` service.
+
+Keep migration scripts strictly manual — never invoke them automatically from the Streamlit app,
+deploy scripts, or container startup.
+
+### 2. Build and run commands (plus the real gotchas)
+
+1. **Build the image with Cloud Build — not `gcloud run jobs create --source`.**
+   On this `gcloud` install, `gcloud run jobs create --source` is unsupported. Build explicitly
+   into the existing Artifact Registry repo instead:
+
+   ```powershell
+   gcloud builds submit --tag us-east1-docker.pkg.dev/toptal-delivery-apps/cloud-run-source-deploy/<job-name>:latest .
+   ```
+
+   **Gotcha — log streaming fails due to VPC-SC policy:** This environment cannot stream build
+   logs live and will report a VPC-SC / log-streaming policy error even while the build continues
+   server-side. Do not abort or assume failure. Poll the build status directly until it reaches
+   `SUCCESS` (or `FAILURE`):
+
+   ```powershell
+   gcloud builds describe <BUILD_ID> --format="value(status)"
+   ```
+
+2. **Create the one-off Cloud Run Job:**
+
+   ```powershell
+   gcloud run jobs create <job-name> `
+     --image us-east1-docker.pkg.dev/toptal-delivery-apps/cloud-run-source-deploy/<job-name>:latest `
+     --region us-east1 `
+     --service-account cloudrun-sa@toptal-delivery-apps.iam.gserviceaccount.com `
+     --network=cloudrun-vpc `
+     --subnet=cloudrun-subnet `
+     --vpc-egress=private-ranges-only `
+     --env-vars-file env-vars.yaml `
+     --command python `
+     --args scripts/<migration_script>.py `
+     --max-retries 0
+   ```
+
+   **Gotcha — job already exists:** If `<job-name>` already exists from an earlier attempt,
+   `gcloud run jobs create` fails with an `"already exists"` error. Re-run with
+   `gcloud run jobs update` using the exact same flags instead of `create`:
+
+   ```powershell
+   gcloud run jobs update <job-name> `
+     --image us-east1-docker.pkg.dev/toptal-delivery-apps/cloud-run-source-deploy/<job-name>:latest `
+     --region us-east1 `
+     --service-account cloudrun-sa@toptal-delivery-apps.iam.gserviceaccount.com `
+     --network=cloudrun-vpc `
+     --subnet=cloudrun-subnet `
+     --vpc-egress=private-ranges-only `
+     --env-vars-file env-vars.yaml `
+     --command python `
+     --args scripts/<migration_script>.py `
+     --max-retries 0
+   ```
+
+3. **Execute the job and wait for completion:**
+
+   ```powershell
+   gcloud run jobs execute <job-name> --region us-east1 --wait
+   ```
+
+4. **Pull execution logs to a file (not inline):**
+   Per our logging discipline, redirect `gcloud logging read` output to a local file instead of
+   pasting raw JSON/log dumps inline:
+
+   ```powershell
+   gcloud logging read `
+     'resource.type="cloud_run_job" AND resource.labels.job_name="<job-name>"' `
+     --project=toptal-delivery-apps `
+     --limit=200 `
+     --format=json | Set-Content -Path "<job-name>-logs.json" -Encoding utf8
+   ```
+
+   Inspect the saved file to confirm every expected step line actually emitted.
+
+5. **Clean up when done (optional):**
+
+   ```powershell
+   gcloud run jobs delete <job-name> --region us-east1 --quiet
+   ```
+
+### 3. The Alembic logging gotcha (and the three-layer fix)
+
+This cost real debugging time on `BRG-01`:
+
+- Alembic's `command.upgrade()` internally calls `logging.config.fileConfig(alembic.ini)` with
+  `disable_existing_loggers=True` by default.
+- If your migration-runner script configures its own logger before calling `command.upgrade()`,
+  Alembic silently disables that logger and resets the root logger level to `WARNING`.
+- Every subsequent `logger.info(...)` call still runs without raising an error or warning — it
+  simply emits **nothing** to Cloud Logging.
+
+Apply all three defenses together:
+
+1. **Keep existing loggers enabled in `alembic/env.py`:** pass `disable_existing_loggers=False`
+   to `fileConfig(...)` (already set in `alembic/env.py:17`).
+2. **Defensively restore logger state in your runner's `finally:` block:** immediately after
+   `command.upgrade()`, re-enable the script logger (`logger.disabled = False`), set it back to
+   `logging.INFO`, and lower the root logger back to `logging.INFO` if it was reset (see
+   `scripts/run_brg01_migration.py:70-79`).
+3. **Force-flush logs before exit:** flush all active handlers and `sys.stderr.flush()` inside
+   `finally:`, then call `logging.shutdown()` and `sys.stderr.flush()` in the `__main__` block
+   (see `scripts/run_brg01_migration.py:147-159,193,198-199`).
+
+### 4. Never trust a clean exit code alone
+
+A clean `exit(0)` only proves the process did not crash — it does **not** prove that a step with
+side effects invisible in a schema diff (for example, `GRANT` or `ALTER DEFAULT PRIVILEGES`
+statements) actually executed and took effect.
+
+- Log an explicit **start** line and an explicit **complete** line for each discrete step (for
+  example: `"Step 2/2: Running 5 GRANT statements..."` and
+  `"Step 2/2 complete: 5/5 GRANT statements executed..."`).
+- Whenever a step's effect is externally checkable, query PostgreSQL directly to verify it and log
+  each boolean result. For IAM `GRANT`s, run `has_table_privilege(<iam_user>, <table>, 'SELECT')`
+  and `'INSERT'` per table and fail non-zero if any table returns `False` (see
+  `verify_iam_table_privileges()` in `scripts/run_brg01_migration.py:107-144`).
+
+### 5. Verifying real data lands after the feature goes live
+
+After deploying the application code that writes to the new tables, confirm real production writes
+independently of the app itself:
+
+1. **Write a small, strictly read-only verification script** modeled on
+   `scripts/check_brg01_row_counts.py`.
+2. **Reuse the app's existing DB connector/engine** (`get_cloud_sql_engine(pool_size=1, max_overflow=0)`
+   and `close_cloud_sql_connector()` from `src/storage/cloud_sql_client.py`) — do not open a
+   second connection path.
+3. **Run two kinds of checks:**
+   - `SELECT COUNT(*)` against each relevant table.
+   - A "most recent N rows" query (for `BRG-01`:
+     `SELECT run_id, created_at FROM project_baselines ORDER BY created_at DESC LIMIT 5`) so you
+     confirm the counts are tied to a real, identifiable run rather than stale or unexpected data.
+4. **Enforce read-only access in code and tests:** use `engine.connect()`, never
+   `engine.begin()`, and assert that explicitly in unit tests (e.g.,
+   `engine.begin.assert_not_called()` in `tests/test_check_brg01_row_counts.py:63`).
+5. **Follow the same logging and flush discipline** as the migration runner, then build and run it
+   as its own one-off Cloud Run Job using Step 2 above (pulling logs to a file to inspect the
+   actual counts and recent `run_id` lines).
