@@ -13,4 +13,6 @@ bump-my-version>=0.20.0
 streamlit==1.65.0
 google-cloud-firestore>=2.14.0
 google-cloud-storage>=2.14.0
+google-api-python-client>=2.100.0
+google-auth>=2.23.0
 langgraph==1.2.12

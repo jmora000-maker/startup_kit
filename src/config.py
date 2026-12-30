@@ -259,6 +259,12 @@ class AppConfig:
     # In production this is read from Secret Manager (generation-passphrase); surrounding whitespace/control chars
     # are stripped at load time.
     generation_passphrase: str = _clean_env_str(os.getenv("GENERATION_PASSPHRASE"), "dev-generation-only-change-me")
+    # DEL-01: shared OAuth credentials for internal Toptal Workspace Google Drive native export.
+    # In production these are read from Secret Manager (drive-export-refresh-token, drive-export-client-id,
+    # drive-export-client-secret) and exposed via --set-secrets.
+    drive_export_refresh_token: str = _clean_env_str(os.getenv("DRIVE_EXPORT_REFRESH_TOKEN"), "")
+    drive_export_client_id: str = _clean_env_str(os.getenv("DRIVE_EXPORT_CLIENT_ID"), "")
+    drive_export_client_secret: str = _clean_env_str(os.getenv("DRIVE_EXPORT_CLIENT_SECRET"), "")
 
     def __post_init__(self) -> None:
         """HTL-87: Strip whitespace and control characters from all secret and string fields upon instantiation."""
@@ -270,6 +276,12 @@ class AppConfig:
             self.admin_passphrase = self.admin_passphrase.strip()
         if isinstance(self.generation_passphrase, str):
             self.generation_passphrase = self.generation_passphrase.strip()
+        if isinstance(self.drive_export_refresh_token, str):
+            self.drive_export_refresh_token = self.drive_export_refresh_token.strip()
+        if isinstance(self.drive_export_client_id, str):
+            self.drive_export_client_id = self.drive_export_client_id.strip()
+        if isinstance(self.drive_export_client_secret, str):
+            self.drive_export_client_secret = self.drive_export_client_secret.strip()
         if isinstance(self.default_provider, str):
             self.default_provider = self.default_provider.strip().lower()
         if isinstance(self.anthropic_model, str):

@@ -80,7 +80,8 @@ gcloud services list --enabled
 | `run.googleapis.com` | Cloud Run itself |
 | `artifactregistry.googleapis.com` | Stores the built container image |
 | `cloudbuild.googleapis.com` | Builds the container image from source |
-| `secretmanager.googleapis.com` | Stores the LLM API key outside the image |
+| `secretmanager.googleapis.com` | Stores the LLM API key and shared secrets outside the image |
+| `drive.googleapis.com` | Saves generated artifacts directly to Toptal Workspace Google Drive in native format (`DEL-01`) |
 
 ### If any are missing
 
@@ -200,6 +201,24 @@ Confirm the binding:
 gcloud secrets get-iam-policy generation-passphrase
 ```
 
+### Google Drive Export Secrets (DEL-01)
+
+The optional Google Drive native-format export (`DEL-01`) uses one shared OAuth connection (Desktop client `startup-kit-drive-export-oneoff`, Internal consent screen, `drive.file` scope) stored across three Secret Manager secrets:
+
+- `drive-export-refresh-token` (exposed as `DRIVE_EXPORT_REFRESH_TOKEN`)
+- `drive-export-client-id` (exposed as `DRIVE_EXPORT_CLIENT_ID`)
+- `drive-export-client-secret` (exposed as `DRIVE_EXPORT_CLIENT_SECRET`)
+
+Grant `cloudrun-sa` `roles/secretmanager.secretAccessor` on all three secrets (already provisioned for `toptal-delivery-apps`):
+
+```powershell
+foreach ($secret in @("drive-export-refresh-token", "drive-export-client-id", "drive-export-client-secret")) {
+  gcloud secrets add-iam-policy-binding $secret `
+    --member="serviceAccount:cloudrun-sa@toptal-delivery-apps.iam.gserviceaccount.com" `
+    --role="roles/secretmanager.secretAccessor"
+}
+```
+
 **Never** put the real key value directly in a deploy command, a committed file, or a plain
 `--set-env-vars` value — only ever via `--set-secrets`, which keeps the real value out of Cloud
 Run's own revision metadata and logs.
@@ -219,6 +238,9 @@ gcloud run deploy startup-kit-app `
   --set-secrets ANTHROPIC_API_KEY=anthropic-api-key:latest `
   --set-secrets ADMIN_PASSPHRASE=admin-passphrase:latest `
   --set-secrets GENERATION_PASSPHRASE=generation-passphrase:latest `
+  --set-secrets DRIVE_EXPORT_REFRESH_TOKEN=drive-export-refresh-token:latest `
+  --set-secrets DRIVE_EXPORT_CLIENT_ID=drive-export-client-id:latest `
+  --set-secrets DRIVE_EXPORT_CLIENT_SECRET=drive-export-client-secret:latest `
   --timeout=1800 `
   --min-instances=2 `
   --session-affinity `
@@ -342,6 +364,9 @@ gcloud run deploy startup-kit-app `
   --set-secrets ANTHROPIC_API_KEY=anthropic-api-key:latest `
   --set-secrets ADMIN_PASSPHRASE=admin-passphrase:latest `
   --set-secrets GENERATION_PASSPHRASE=generation-passphrase:latest `
+  --set-secrets DRIVE_EXPORT_REFRESH_TOKEN=drive-export-refresh-token:latest `
+  --set-secrets DRIVE_EXPORT_CLIENT_ID=drive-export-client-id:latest `
+  --set-secrets DRIVE_EXPORT_CLIENT_SECRET=drive-export-client-secret:latest `
   --timeout=1800 `
   --min-instances=2 `
   --session-affinity `
@@ -393,6 +418,7 @@ redeploy.
   dedicated generation passphrase gate, separate from `ADMIN_PASSPHRASE`. With this secret wired in,
   the deployed container reads the production passphrase from Secret Manager, refusing all generation
   actions to users who do not possess it while leaving fact review and inspection ungated.
+- **`--set-secrets DRIVE_EXPORT_REFRESH_TOKEN=...` / `DRIVE_EXPORT_CLIENT_ID=...` / `DRIVE_EXPORT_CLIENT_SECRET=...`** — **DEL-01:** injects the shared OAuth credentials for internal Toptal Workspace Google Drive native-format export (see Section 4).
 - **`--min-instances=2`** — **deviation log, confirmed real:** without this, Cloud Run's default
   (`minScale` unset, i.e. `0`) lets the service scale down to zero containers whenever idle. The
   next request after any idle period then triggers a full cold start — pulling the image, starting

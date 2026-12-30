@@ -40,6 +40,7 @@ from src.orchestrator import (
     parse_start_date,
     resolve_role_for_reingest,
 )
+from src.review_ui import drive_export
 from src.review_ui import state_persistence
 from src.review_ui.constants import (
     CONTRACT_TYPES,
@@ -551,6 +552,7 @@ def _render_results(run_result: RunResult) -> None:
         # never showed the real generated file name, so after a silent, successful download a user
         # had no way to know what file to look for. The label now always includes it.
         st.caption("Download generated files (each button saves the named file via your browser's own download)")
+        drive_items = []
         for target in targets:
             if target.path.exists():
                 st.download_button(
@@ -560,6 +562,18 @@ def _render_results(run_result: RunResult) -> None:
                     mime="application/octet-stream",
                     key=f"download::{target.path}",
                 )
+                drive_items.append(
+                    drive_export.DriveExportItem(
+                        label=target.label,
+                        filename=target.path.name,
+                        load_bytes=lambda p=target.path: p.read_bytes(),
+                    )
+                )
+        if drive_items:
+            drive_export.render_drive_export_controls(
+                drive_items,
+                key_prefix=f"generate::{targets[0].path.parent}",
+            )
 
 
 def _output_selection_from_checkboxes(

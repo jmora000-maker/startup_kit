@@ -35,6 +35,9 @@ gcloud run deploy startup-kit-app `
     --set-secrets ANTHROPIC_API_KEY=anthropic-api-key:latest `
     --set-secrets ADMIN_PASSPHRASE=admin-passphrase:latest `
     --set-secrets GENERATION_PASSPHRASE=generation-passphrase:latest `
+    --set-secrets DRIVE_EXPORT_REFRESH_TOKEN=drive-export-refresh-token:latest `
+    --set-secrets DRIVE_EXPORT_CLIENT_ID=drive-export-client-id:latest `
+    --set-secrets DRIVE_EXPORT_CLIENT_SECRET=drive-export-client-secret:latest `
     --timeout=1800 `
     --min-instances=2 `
     --session-affinity `

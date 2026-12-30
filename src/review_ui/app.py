@@ -27,6 +27,7 @@ import streamlit as st  # noqa: E402
 
 from src.config import config
 from src.review_storage import get_review_storage  # noqa: E402
+from src.review_ui import drive_export  # noqa: E402
 from src.review_ui import facts as review  # noqa: E402
 from src.review_ui import generate as generate_page  # noqa: E402
 from src.review_ui import manage_runs as manage_runs_page  # noqa: E402
@@ -420,6 +421,7 @@ def _render_fact_review_page() -> None:
         }
         if visible_files:
             st.caption("Download generated files (each button saves the named file via your browser's own download)")
+            drive_items = []
             for filename, ref_path_str in visible_files.items():
                 clean_filename = Path(filename).name
                 try:
@@ -446,6 +448,18 @@ def _render_fact_review_page() -> None:
                         mime="application/octet-stream",
                         key=f"download::{selected_run_id}::{clean_filename}",
                     )
+                    drive_items.append(
+                        drive_export.DriveExportItem(
+                            label=label,
+                            filename=clean_filename,
+                            load_bytes=lambda b=file_bytes: b,
+                        )
+                    )
+            if drive_items:
+                drive_export.render_drive_export_controls(
+                    drive_items,
+                    key_prefix=f"fact_review::{selected_run_id}",
+                )
 
 
 def main() -> None:
