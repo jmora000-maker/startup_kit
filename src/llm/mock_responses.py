@@ -37,6 +37,10 @@ from src.core.models import (
     TalentOnboardingRecord,
     TalentMember,
 )
+from src.generators.scope_baseline.models import (
+    PracticalDecisionExample,
+    ScopeBaselineTable5Extraction,
+)
 from src.llm.client import MockLLMClient
 
 
@@ -415,6 +419,37 @@ def create_mock_llm_client() -> MockLLMClient:
                     format="Virtual Presentation",
                     delivery_day="Last Thursday"
                 )
+            ]
+        )
+    )
+    client.set_response(
+        ScopeBaselineTable5Extraction,
+        ScopeBaselineTable5Extraction(
+            examples=[
+                PracticalDecisionExample(
+                    classification="Clarification",
+                    scenario_description="Client asks whether automated pipeline validation logs should be formatted as JSON or CSV for the agreed compliance evidence package.",
+                    analysis="Minor formatting ambiguity inside already authorized scope with no change to deliverables, timeline, or commercial baseline.",
+                    resolution_and_governance="Talent PM leads Clarification and confirms CSV format in the weekly status notes; no change request required."
+                ),
+                PracticalDecisionExample(
+                    classification="Reprioritization",
+                    scenario_description="Client requests pulling an existing Phase 2 data connector task ahead of an equivalent Phase 1 reporting task within current sprint capacity.",
+                    analysis="Effort-neutral sequencing adjustment across authorized backlog items that preserves the committed overall schedule and scope boundary.",
+                    resolution_and_governance="Talent PM leads Reprioritization with the Client Product Owner, documents the updated sprint order in the backlog, and proceeds without a change request."
+                ),
+                PracticalDecisionExample(
+                    classification="Expansion",
+                    scenario_description="Client requests building a net-new executive BI dashboard and external partner API integration outside the authorized SOW deliverables.",
+                    analysis="Introduces net-new scope and additional delivery effort beyond the approved Scope Baseline and contracted deliverables.",
+                    resolution_and_governance="Talent PM triggers formal change control and escalates the impact summary to the Delivery Manager (DM) and PMO Lead for scope review and commercial approval before work begins."
+                ),
+                PracticalDecisionExample(
+                    classification="Dependency Impact",
+                    scenario_description="Client delays provisioning cloud environment access and test data credentials beyond the agreed kickoff milestone date.",
+                    analysis="External dependency delay blocks downstream integration and testing activities and introduces schedule exposure outside Toptal's control.",
+                    resolution_and_governance="Talent PM triggers formal escalation to the Delivery Manager (DM) and PMO Lead, logs the risk and schedule impact in the RAID log, and prepares recovery options."
+                ),
             ]
         )
     )

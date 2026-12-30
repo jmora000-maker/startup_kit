@@ -68,3 +68,40 @@ class ScopeBaselineDocument(BaseModel):
     table3_decision_rules: List[DecisionRuleControlRow] = Field(default_factory=list)
     table4_classification_guide: List[ClassificationGuideRow] = Field(default_factory=list)
     table5_examples: List[PracticalDecisionExample] = Field(default_factory=list)
+
+
+class ScopeBaselineCritiqueFinding(BaseModel):
+    """Structured finding emitted by Scope Baseline self-critique (BAS-01/02/03)."""
+    check_id: str
+    target: Literal["table1", "table2", "table3", "table4", "table5", "cross_table", "document"]
+    retryable: bool = False
+    message: str
+    field_path: Optional[str] = None
+
+
+class ScopeBaselineCritiqueError(RuntimeError):
+    """Raised when Scope Baseline self-critique blocks export (fail-closed)."""
+
+    def __init__(
+        self,
+        findings: List[ScopeBaselineCritiqueFinding],
+        attempts: int = 0,
+        escalation_notes: Optional[List[str]] = None,
+    ):
+        self.findings = list(findings)
+        self.attempts = attempts
+        self.escalation_notes = (
+            list(escalation_notes)
+            if escalation_notes is not None
+            else [
+                f"{f.check_id} ({f.target}): {f.message}"
+                for f in self.findings
+            ]
+        )
+        summary_lines = [
+            f"Scope Baseline self-critique blocked generation with {len(self.findings)} unresolved finding(s)"
+            + (f" after {attempts} Table 5 retry attempt(s)." if attempts > 0 else ".")
+        ]
+        for note in self.escalation_notes:
+            summary_lines.append(f"- {note}")
+        super().__init__("\n".join(summary_lines))

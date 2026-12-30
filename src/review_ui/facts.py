@@ -583,6 +583,26 @@ def label_for_generated_file(filename: str) -> str:
     return filename
 
 
+def format_scope_baseline_critique_error(exc: Exception) -> str:
+    """Format a ScopeBaselineCritiqueError into a readable blocking message for Review UI."""
+    attempts = getattr(exc, "attempts", 0) or 0
+    notes = list(getattr(exc, "escalation_notes", None) or [])
+    retry_word = "retry" if attempts == 1 else "retries"
+    attempt_suffix = f" after {attempts} Table 5 {retry_word}" if attempts > 0 else ""
+    header = f"Scope Baseline generation blocked by self-critique{attempt_suffix}:"
+    if notes:
+        bullets = "\n".join(f"- {note}" for note in notes)
+        body = f"{header}\n{bullets}"
+    else:
+        body = f"{header}\n- {exc}"
+    return (
+        f"{body}\n\n"
+        "Action required: review the finding(s) above. For deterministic Table 1–4 or document "
+        "parity errors, fix the underlying baseline facts (or template) before regenerating. "
+        "For Table 5 LLM errors, retry generation once the issue is resolved."
+    )
+
+
 def generate_approved_run(
     run_id: str,
     storage: Optional[Any] = None,

@@ -34,6 +34,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from src.config import config
 from src.core.outputs import OutputSelection, RunResult
+from src.generators.scope_baseline.models import ScopeBaselineCritiqueError
 from src.orchestrator import (
     StartupKitController,
     build_llm_client,
@@ -41,6 +42,7 @@ from src.orchestrator import (
     resolve_role_for_reingest,
 )
 from src.review_ui import drive_export
+from src.review_ui import facts as review_facts
 from src.review_ui import state_persistence
 from src.review_ui.constants import (
     CONTRACT_TYPES,
@@ -942,6 +944,8 @@ def render() -> None:
                             completion_label = "Awaiting review." if result.paused else "Run complete."
                             status_updater.complete(completion_label)
                         st.session_state["generate_run_result"] = result
+                    except ScopeBaselineCritiqueError as exc:
+                        st.error(review_facts.format_scope_baseline_critique_error(exc))
                     except RuntimeError as exc:
                         # HTL-20/HTL-26: no silent mock fall-back; the exact build_llm_client error is
                         # already a complete, specific message on its own and is surfaced as-is, never
@@ -1103,6 +1107,8 @@ def render() -> None:
                                 )
                                 status_updater_r.complete("Run complete.")
                             st.session_state["reingest_run_result"] = result_r
+                        except ScopeBaselineCritiqueError as exc:
+                            st.error(review_facts.format_scope_baseline_critique_error(exc))
                         except RuntimeError as exc:
                             st.error(str(exc))
                         except Exception as exc:  # noqa: BLE001 -- HTL-26: a clear, stage-specific message,

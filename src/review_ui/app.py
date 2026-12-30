@@ -26,6 +26,7 @@ if str(_REPO_ROOT) not in sys.path:
 import streamlit as st  # noqa: E402
 
 from src.config import config
+from src.generators.scope_baseline.models import ScopeBaselineCritiqueError  # noqa: E402
 from src.review_storage import get_review_storage  # noqa: E402
 from src.review_ui import drive_export  # noqa: E402
 from src.review_ui import facts as review  # noqa: E402
@@ -390,6 +391,14 @@ def _render_fact_review_page() -> None:
             st.session_state[f"fact_review::{selected_run_id}::generated_references"] = references
             st.session_state["fact_review_flash_success"] = f"Run {selected_run_id} documents generated successfully."
             gen_success = True
+        except ScopeBaselineCritiqueError as exc:
+            logger.warning(
+                "Scope Baseline self-critique blocked run %s (%d attempt(s)): %s",
+                selected_run_id,
+                exc.attempts,
+                "; ".join(exc.escalation_notes),
+            )
+            st.error(review.format_scope_baseline_critique_error(exc))
         except Exception as exc:  # noqa: BLE001
             st.error(str(exc))
         finally:

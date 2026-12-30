@@ -192,25 +192,25 @@ def test_table5_mock_llm_synthesis():
                         classification="Clarification",
                         scenario_description="Refining data schema validation format for DEL-01.",
                         analysis="Minor formatting update within deliverable boundary.",
-                        resolution_and_governance="Logged in Decision Log with zero cost impact.",
+                        resolution_and_governance="Talent PM leads resolution (Delivery Manager supporting); logged in Decision Log with zero cost impact.",
                     ),
                     PracticalDecisionExample(
                         classification="Reprioritization",
                         scenario_description="Swapping module sequence in DEL-02.",
                         analysis="Equal effort trade-off.",
-                        resolution_and_governance="Approved by Delivery Manager with no milestone date change.",
+                        resolution_and_governance="Talent PM leads trade-off with Client Lead (Delivery Manager supporting); logged in Decision Log with no milestone date change.",
                     ),
                     PracticalDecisionExample(
                         classification="Expansion",
                         scenario_description="Adding third-party ERP integration.",
                         analysis="Exceeds stated fixed bid scope.",
-                        resolution_and_governance="Requires formal Change Order and fee adjustment.",
+                        resolution_and_governance="Talent PM triggers event; routed to Delivery Manager and PMO Lead for formal Change Order and fee adjustment.",
                     ),
                     PracticalDecisionExample(
                         classification="Dependency Impact",
                         scenario_description="Client AWS access delayed by 10 days.",
                         analysis="Blocks milestone testing.",
-                        resolution_and_governance="Schedule relief enacted day-for-day.",
+                        resolution_and_governance="Talent PM triggers blocker; routed to Delivery Manager and PMO Lead to enact Schedule relief day-for-day.",
                     ),
                 ]
             )

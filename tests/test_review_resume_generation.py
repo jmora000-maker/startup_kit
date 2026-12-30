@@ -10,6 +10,8 @@ from src.core.models import (
     Stakeholder,
     StartupKitBaseline,
 )
+from src.llm.mock_responses import create_mock_llm_client
+from src.orchestrator import StartupKitController
 from src.review_storage.local import LocalReviewStorage
 from src.review_ui import facts as review
 
@@ -76,7 +78,8 @@ def test_round_trip_resume_generation_reflects_corrected_baseline_in_generated_k
     assert storage.get_run(run_id).state == "approved"
 
     # 3. Resume and generate documents (HTL-10)
-    references, run_result = review.generate_approved_run(run_id, storage=storage)
+    controller = StartupKitController(llm_client=create_mock_llm_client())
+    references, run_result = review.generate_approved_run(run_id, storage=storage, controller=controller)
 
     # 4. Verify generated references contain the Kit document and files exist on disk
     assert "Delta_Cloud_Modernization_Startup_Kit.docx" in references
@@ -131,7 +134,8 @@ def test_generation_blocked_when_state_is_not_approved(tmp_path):
     )
     storage.update_status(run_gen, "approved", if_state="pending_review")
     # First generation moves state to 'generated'
-    review.generate_approved_run(run_gen, storage=storage)
+    controller = StartupKitController(llm_client=create_mock_llm_client())
+    review.generate_approved_run(run_gen, storage=storage, controller=controller)
     assert storage.get_run(run_gen).state == "generated"
 
     # Second generation attempt must fail because state is 'generated'
@@ -154,7 +158,8 @@ def test_run_transitions_to_generated_on_disk_verified_via_fresh_storage(tmp_pat
     storage.update_status(run_id, "approved", if_state="pending_review")
 
     # Generate documents
-    references, result = review.generate_approved_run(run_id, storage=storage)
+    controller = StartupKitController(llm_client=create_mock_llm_client())
+    references, result = review.generate_approved_run(run_id, storage=storage, controller=controller)
 
     # Verify state via a FRESH LocalReviewStorage instance
     fresh_storage = LocalReviewStorage(base_dir=storage_dir)
@@ -180,7 +185,8 @@ def test_put_generated_files_called_and_returns_valid_file_references(tmp_path):
     )
     storage.update_status(run_id, "approved", if_state="pending_review")
 
-    references, result = review.generate_approved_run(run_id, storage=storage)
+    controller = StartupKitController(llm_client=create_mock_llm_client())
+    references, result = review.generate_approved_run(run_id, storage=storage, controller=controller)
 
     # Expected artifact types: Kit, Workbook, Deck, Deck Manifest (Checklist removed per OUT-13a)
     expected_filenames = [
