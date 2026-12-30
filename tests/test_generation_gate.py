@@ -162,10 +162,55 @@ def test_generate_page_correct_passphrase_unlocks_widgets():
     assert any("Generation unlocked for this session." in c.value for c in at.caption)
 
 
-def test_reingest_tab_locked_and_unlocked_states():
+def test_reingest_tab_hidden_when_gen_admin_locked():
+    """GEN-05: When gen_admin_unlocked is unset/False, only the Generate tab is rendered
+    and no Re-ingest tab or widgets exist."""
+    from streamlit.testing.v1 import AppTest
+
+    for initial_state in (None, False):
+        at = AppTest.from_file(APP_FILE, default_timeout=10)
+        if initial_state is not None:
+            at.session_state["gen_admin_unlocked"] = initial_state
+        at.run()
+
+        assert not at.exception
+        tab_labels = [t.label for t in at.tabs]
+        assert tab_labels == ["Generate from SOW upload"]
+        assert "Re-ingest an existing Kit" not in tab_labels
+        assert len([u for u in at.file_uploader if u.key == "reingest_file"]) == 0
+        assert len([ti for ti in at.text_input if ti.key.startswith("reingest_")]) == 0
+        assert len([b for b in at.button if b.key.startswith("reingest_")]) == 0
+
+
+def test_reingest_tab_appears_after_gen_admin_unlock():
+    """GEN-05: Unlocking the Generate tab's admin gate reveals the Re-ingest tab
+    with its own existing admin and generation gates intact."""
     from streamlit.testing.v1 import AppTest
 
     at = AppTest.from_file(APP_FILE, default_timeout=10).run()
+    assert [t.label for t in at.tabs] == ["Generate from SOW upload"]
+
+    at.text_input(key="gen_admin_passphrase_input").input(config.admin_passphrase).run()
+    at.button(key="gen_admin_unlock_button").click().run()
+
+    assert not at.exception
+    assert at.session_state["gen_admin_unlocked"] is True
+    assert [t.label for t in at.tabs] == [
+        "Generate from SOW upload",
+        "Re-ingest an existing Kit",
+    ]
+    assert at.text_input(key="reingest_admin_passphrase_input") is not None
+    assert at.button(key="reingest_admin_unlock_button") is not None
+    assert at.text_input(key="reingest_gen_passphrase_input") is not None
+    assert at.button(key="reingest_gen_unlock_button") is not None
+
+
+def test_reingest_tab_locked_and_unlocked_states():
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(APP_FILE, default_timeout=10)
+    at.session_state["gen_admin_unlocked"] = True
+    at.run()
     # When generation is locked:
     # 1. Re-ingest uploader is completely hidden
     assert len([u for u in at.file_uploader if u.key == "reingest_file"]) == 0
@@ -458,10 +503,16 @@ def test_generation_gate_expander_collapsed_by_default_across_all_surfaces(tmp_p
     )
     storage.update_status(run_id, "approved", if_state="pending_review")
 
-    # 1. Generate tab & Re-ingest tab
+    # 1. Generate tab only while gen_admin_unlocked is locked
     at = AppTest.from_file(APP_FILE, default_timeout=10).run()
     gen_expanders = [e for e in at.expander if e.label == "Generation access"]
-    # Two generation access expanders rendered on Generate/Re-ingest page (one per tab)
+    assert len(gen_expanders) == 1
+    assert not gen_expanders[0].proto.expanded
+
+    # Once gen_admin_unlocked is enabled, both tabs render collapsed Generation access expanders
+    at.session_state["gen_admin_unlocked"] = True
+    at.run()
+    gen_expanders = [e for e in at.expander if e.label == "Generation access"]
     assert len(gen_expanders) == 2
     for exp in gen_expanders:
         assert not exp.proto.expanded

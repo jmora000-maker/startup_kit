@@ -199,6 +199,7 @@ def test_reingest_tab_locked_state_checkbox_order_and_startup_kit_hidden():
     """HTL-86: On Re-ingest tab when locked, checkboxes are [Client Deck, PS Governance, Workbook, Scope Baseline]
     and Startup Kit is completely absent (not rendered)."""
     at = AppTest.from_file(APP_FILE, default_timeout=10)
+    at.session_state["gen_admin_unlocked"] = True
     at.session_state["generation_unlocked"] = True
     at.session_state["generation_unlocked_at"] = time.time()
     at.run()
@@ -218,6 +219,7 @@ def test_reingest_tab_locked_state_checkbox_order_and_startup_kit_hidden():
 def test_reingest_tab_unlocked_state_startup_kit_rendered_as_last_option():
     """HTL-86: On Re-ingest tab when unlocked, Startup Kit appears as the LAST checkbox option."""
     at = AppTest.from_file(APP_FILE, default_timeout=10)
+    at.session_state["gen_admin_unlocked"] = True
     at.session_state["generation_unlocked"] = True
     at.session_state["generation_unlocked_at"] = time.time()
     at.run()

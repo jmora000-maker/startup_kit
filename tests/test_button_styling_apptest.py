@@ -199,7 +199,11 @@ def test_reingest_tab_gate_and_submit_buttons_are_primary(clean_storage):
     at = AppTest.from_file(APP_FILE, default_timeout=10).run()
     at.sidebar.radio(key="app_page_selector").set_value("Generate / Re-ingest").run()
 
-    # Switch to Re-ingest tab (first unlock generation so form controls render)
+    # Unlock admin on the Generate tab so the Re-ingest tab exists, and unlock generation so form controls render
+    at.text_input(key="gen_admin_passphrase_input").input(config.admin_passphrase)
+    at.button(key="gen_admin_unlock_button").click().run()
+    assert not at.exception
+
     at.text_input(key="gen_gen_passphrase_input").input(config.generation_passphrase)
     at.button(key="gen_gen_unlock_button").click().run()
     assert not at.exception

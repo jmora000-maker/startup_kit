@@ -718,12 +718,18 @@ def render() -> None:
         if not stored_reingest and not st.session_state.get("reingest_file"):
             st.session_state["reingest_is_running"] = False
 
-    st.title("Generate / Re-ingest a Startup Kit")
+    st.title("Generate a Startup Kit")
     st.caption(
         "Upload a Statement of Work (SOW) or supporting project documents to automatically generate a complete PMO Startup Kit, Delivery Workbook, and PS Governance Kickoff deck."
     )
 
-    tab_generate, tab_reingest = st.tabs(["Generate from SOW upload", "Re-ingest an existing Kit"])
+    show_reingest_tab = bool(st.session_state.get("gen_admin_unlocked", False))
+    tab_labels = ["Generate from SOW upload"]
+    if show_reingest_tab:
+        tab_labels.append("Re-ingest an existing Kit")
+    tabs = st.tabs(tab_labels)
+    tab_generate = tabs[0]
+    tab_reingest = tabs[1] if show_reingest_tab else None
 
     with tab_generate:
         admin_unlocked_gen = _render_admin_gate("gen")
@@ -950,159 +956,160 @@ def render() -> None:
             if st.session_state.get("generate_run_result") is not None:
                 _render_results(st.session_state["generate_run_result"])
 
-    with tab_reingest:
-        admin_unlocked_r = _render_admin_gate("reingest")
-        generation_unlocked_r = _render_generation_gate("reingest")
+    if tab_reingest is not None:
+        with tab_reingest:
+            admin_unlocked_r = _render_admin_gate("reingest")
+            generation_unlocked_r = _render_generation_gate("reingest")
 
-        if generation_unlocked_r:
-            stored_reingest_file = state_persistence.persisted_value(REINGEST_STORE, "reingest_uploaded_file", None)
-            if stored_reingest_file and not st.session_state.get("reingest_file"):
-                st.info(f"Using previously uploaded: {stored_reingest_file.name} -- choose a different file to replace it.")
+            if generation_unlocked_r:
+                stored_reingest_file = state_persistence.persisted_value(REINGEST_STORE, "reingest_uploaded_file", None)
+                if stored_reingest_file and not st.session_state.get("reingest_file"):
+                    st.info(f"Using previously uploaded: {stored_reingest_file.name} -- choose a different file to replace it.")
 
-            def _sync_reingest_upload():
-                st.session_state.pop("reingest_run_result", None)
-                widget_file = st.session_state.get("reingest_file")
-                if widget_file:
-                    state_persistence.get_store(REINGEST_STORE)["reingest_uploaded_file"] = (
-                        state_persistence.PersistedUpload(widget_file.name, widget_file.getvalue())
-                    )
-
-            uploaded_kit_file = st.file_uploader(
-                "Upload an existing *_Startup_Kit.docx file to re-ingest",
-                type=["docx"],
-                key="reingest_file",
-                on_change=_sync_reingest_upload,
-            )
-
-            if uploaded_kit_file:
-                state_persistence.get_store(REINGEST_STORE)["reingest_uploaded_file"] = (
-                    state_persistence.PersistedUpload(uploaded_kit_file.name, uploaded_kit_file.getvalue())
-                )
-                effective_kit_file = uploaded_kit_file
-            else:
-                effective_kit_file = state_persistence.persisted_value(REINGEST_STORE, "reingest_uploaded_file", None)
-
-            start_date_text_r = _persisted_text(
-                REINGEST_STORE, "reingest_start_date", "Project start date (YYYY-MM-DD, optional)"
-            )
-            governance_tier_r = _persisted_selectbox(
-                REINGEST_STORE, "reingest_tier", "Governance tier override (optional)",
-                [""] + GOVERNANCE_TIERS, "",
-            )
-            # Item 4: contract type override is the same shared, closed-set dropdown as the Generate
-            # tab and the Fact Review screen (blank = "no override", same as before).
-            contract_type_r = _persisted_selectbox(
-                REINGEST_STORE, "reingest_contract_type", "Contract type override (optional)",
-                [""] + CONTRACT_TYPES, "",
-            )
-            pmo_lead_r = _persisted_text(
-                REINGEST_STORE, "reingest_pmo_lead", "PMO Lead override (blank = keep existing value)"
-            )
-            delivery_lead_r = _persisted_text(
-                REINGEST_STORE, "reingest_delivery_lead", "Delivery Lead override (blank = keep existing value)"
-            )
-            talent_pm_r = _persisted_text(
-                REINGEST_STORE, "reingest_talent_pm", "Talent PM override (blank = keep existing value)"
-            )
-            if admin_unlocked_r:
-                provider_r = _persisted_selectbox(
-                    REINGEST_STORE, "reingest_provider", "LLM provider (admin)", LLM_PROVIDERS, config.default_provider
-                )
-                model_options_r = [PROVIDER_DEFAULT_MODEL_LABEL] + MODEL_OPTIONS_BY_PROVIDER.get(provider_r, [])
-                model_choice_r = _persisted_selectbox(
-                    REINGEST_STORE, "reingest_model", "Model (admin, optional)",
-                    model_options_r, PROVIDER_DEFAULT_MODEL_LABEL,
-                )
-                model_r = "" if model_choice_r == PROVIDER_DEFAULT_MODEL_LABEL else model_choice_r
-                mock_r = _persisted_checkbox(REINGEST_STORE, "reingest_mock", "Mock mode (admin)")
-                cache_mode_r = _persisted_selectbox(
-                    REINGEST_STORE, "reingest_cache_mode", "LLM cache mode (admin)", LLM_CACHE_MODES_IN_APP, "off"
-                )
-            else:
-                provider_r, model_r, mock_r, cache_mode_r = "", "", False, "off"
-            st.caption("Outputs to regenerate")
-            rcol1, rcol2, rcol3, rcol4, rcol5 = st.columns(5)
-            client_deck_r = _persisted_checkbox(
-                REINGEST_STORE, "reingest_out_client_deck", "Client Kickoff Deck", False, widget_fn=rcol1.checkbox
-            )
-            slides_r = _persisted_checkbox(
-                REINGEST_STORE, "reingest_out_slides", "PS Governance Kickoff", False, widget_fn=rcol2.checkbox
-            )
-            workbook_r = _persisted_checkbox(
-                REINGEST_STORE, "reingest_out_workbook", "Delivery Workbook", False, widget_fn=rcol3.checkbox
-            )
-            scope_baseline_r = _persisted_checkbox(
-                REINGEST_STORE, "reingest_out_scope_baseline", "Scope Baseline", False, widget_fn=rcol4.checkbox
-            )
-            kit_r = False
-            if admin_unlocked_r:
-                kit_r = _persisted_checkbox(
-                    REINGEST_STORE, "reingest_out_kit", "Startup Kit", False, widget_fn=rcol5.checkbox
-                )
-            is_reingest_running = st.session_state.get("reingest_is_running", False)
-            has_reingest_result = st.session_state.get("reingest_run_result") is not None
-            reingest_disabled = is_reingest_running or has_reingest_result
-            submitted_r = st.button("Re-ingest and recalculate", key="reingest_submit_button", disabled=reingest_disabled, type="primary")
-
-            if submitted_r:
-                outputs_r = _output_selection_from_checkboxes(
-                    kit=kit_r, workbook=workbook_r, slides=slides_r, client_deck=client_deck_r, scope_baseline=scope_baseline_r
-                )
-                error = validate_reingest_inputs(
-                    effective_kit_file.name if effective_kit_file else None,
-                    start_date_text_r,
-                    outputs=outputs_r,
-                )
-                if error:
-                    st.error(error)
-                else:
-                    st.session_state["reingest_is_running"] = True
-                    st.rerun()
-
-            if is_reingest_running:
-                outputs_r = _output_selection_from_checkboxes(
-                    kit=kit_r, workbook=workbook_r, slides=slides_r, client_deck=client_deck_r, scope_baseline=scope_baseline_r
-                )
-                error = validate_reingest_inputs(
-                    effective_kit_file.name if effective_kit_file else None,
-                    start_date_text_r,
-                    outputs=outputs_r,
-                )
-                if error:
-                    st.session_state["reingest_is_running"] = False
-                    st.error(error)
-                else:
-                    last_stage_r: List[Optional[str]] = [None]
-                    try:
-                        resolved_provider_r, resolved_model_r, resolved_mock_r, resolved_cache_mode_r = resolve_llm_settings(
-                            admin_unlocked_r, provider=provider_r, model=model_r, mock=mock_r, cache_mode=cache_mode_r
+                def _sync_reingest_upload():
+                    st.session_state.pop("reingest_run_result", None)
+                    widget_file = st.session_state.get("reingest_file")
+                    if widget_file:
+                        state_persistence.get_store(REINGEST_STORE)["reingest_uploaded_file"] = (
+                            state_persistence.PersistedUpload(widget_file.name, widget_file.getvalue())
                         )
-                        with st.status("Starting...", expanded=True) as status_box_r:
-                            status_updater_r = StageStatusUpdater(status_box_r, last_stage_r)
-                            result_r = _run_reingest(
-                                uploaded_kit_file=effective_kit_file,
-                                start_date_text=start_date_text_r,
-                                governance_tier=governance_tier_r,
-                                contract_type=contract_type_r,
-                                pmo_lead_field=pmo_lead_r,
-                                delivery_lead_field=delivery_lead_r,
-                                talent_pm_field=talent_pm_r,
-                                provider=resolved_provider_r,
-                                model=resolved_model_r,
-                                mock=resolved_mock_r,
-                                cache_mode=resolved_cache_mode_r,
-                                outputs=outputs_r,
-                                on_progress=status_updater_r.update,
-                            )
-                            status_updater_r.complete("Run complete.")
-                        st.session_state["reingest_run_result"] = result_r
-                    except RuntimeError as exc:
-                        st.error(str(exc))
-                    except Exception as exc:  # noqa: BLE001 -- HTL-26: a clear, stage-specific message,
-                        # never a bare "something went wrong" and never a raw traceback.
-                        st.error(format_run_error(exc, last_stage_r[0]))
-                    finally:
-                        st.session_state["reingest_is_running"] = False
 
-            if st.session_state.get("reingest_run_result") is not None:
-                _render_results(st.session_state["reingest_run_result"])
+                uploaded_kit_file = st.file_uploader(
+                    "Upload an existing *_Startup_Kit.docx file to re-ingest",
+                    type=["docx"],
+                    key="reingest_file",
+                    on_change=_sync_reingest_upload,
+                )
+
+                if uploaded_kit_file:
+                    state_persistence.get_store(REINGEST_STORE)["reingest_uploaded_file"] = (
+                        state_persistence.PersistedUpload(uploaded_kit_file.name, uploaded_kit_file.getvalue())
+                    )
+                    effective_kit_file = uploaded_kit_file
+                else:
+                    effective_kit_file = state_persistence.persisted_value(REINGEST_STORE, "reingest_uploaded_file", None)
+
+                start_date_text_r = _persisted_text(
+                    REINGEST_STORE, "reingest_start_date", "Project start date (YYYY-MM-DD, optional)"
+                )
+                governance_tier_r = _persisted_selectbox(
+                    REINGEST_STORE, "reingest_tier", "Governance tier override (optional)",
+                    [""] + GOVERNANCE_TIERS, "",
+                )
+                # Item 4: contract type override is the same shared, closed-set dropdown as the Generate
+                # tab and the Fact Review screen (blank = "no override", same as before).
+                contract_type_r = _persisted_selectbox(
+                    REINGEST_STORE, "reingest_contract_type", "Contract type override (optional)",
+                    [""] + CONTRACT_TYPES, "",
+                )
+                pmo_lead_r = _persisted_text(
+                    REINGEST_STORE, "reingest_pmo_lead", "PMO Lead override (blank = keep existing value)"
+                )
+                delivery_lead_r = _persisted_text(
+                    REINGEST_STORE, "reingest_delivery_lead", "Delivery Lead override (blank = keep existing value)"
+                )
+                talent_pm_r = _persisted_text(
+                    REINGEST_STORE, "reingest_talent_pm", "Talent PM override (blank = keep existing value)"
+                )
+                if admin_unlocked_r:
+                    provider_r = _persisted_selectbox(
+                        REINGEST_STORE, "reingest_provider", "LLM provider (admin)", LLM_PROVIDERS, config.default_provider
+                    )
+                    model_options_r = [PROVIDER_DEFAULT_MODEL_LABEL] + MODEL_OPTIONS_BY_PROVIDER.get(provider_r, [])
+                    model_choice_r = _persisted_selectbox(
+                        REINGEST_STORE, "reingest_model", "Model (admin, optional)",
+                        model_options_r, PROVIDER_DEFAULT_MODEL_LABEL,
+                    )
+                    model_r = "" if model_choice_r == PROVIDER_DEFAULT_MODEL_LABEL else model_choice_r
+                    mock_r = _persisted_checkbox(REINGEST_STORE, "reingest_mock", "Mock mode (admin)")
+                    cache_mode_r = _persisted_selectbox(
+                        REINGEST_STORE, "reingest_cache_mode", "LLM cache mode (admin)", LLM_CACHE_MODES_IN_APP, "off"
+                    )
+                else:
+                    provider_r, model_r, mock_r, cache_mode_r = "", "", False, "off"
+                st.caption("Outputs to regenerate")
+                rcol1, rcol2, rcol3, rcol4, rcol5 = st.columns(5)
+                client_deck_r = _persisted_checkbox(
+                    REINGEST_STORE, "reingest_out_client_deck", "Client Kickoff Deck", False, widget_fn=rcol1.checkbox
+                )
+                slides_r = _persisted_checkbox(
+                    REINGEST_STORE, "reingest_out_slides", "PS Governance Kickoff", False, widget_fn=rcol2.checkbox
+                )
+                workbook_r = _persisted_checkbox(
+                    REINGEST_STORE, "reingest_out_workbook", "Delivery Workbook", False, widget_fn=rcol3.checkbox
+                )
+                scope_baseline_r = _persisted_checkbox(
+                    REINGEST_STORE, "reingest_out_scope_baseline", "Scope Baseline", False, widget_fn=rcol4.checkbox
+                )
+                kit_r = False
+                if admin_unlocked_r:
+                    kit_r = _persisted_checkbox(
+                        REINGEST_STORE, "reingest_out_kit", "Startup Kit", False, widget_fn=rcol5.checkbox
+                    )
+                is_reingest_running = st.session_state.get("reingest_is_running", False)
+                has_reingest_result = st.session_state.get("reingest_run_result") is not None
+                reingest_disabled = is_reingest_running or has_reingest_result
+                submitted_r = st.button("Re-ingest and recalculate", key="reingest_submit_button", disabled=reingest_disabled, type="primary")
+
+                if submitted_r:
+                    outputs_r = _output_selection_from_checkboxes(
+                        kit=kit_r, workbook=workbook_r, slides=slides_r, client_deck=client_deck_r, scope_baseline=scope_baseline_r
+                    )
+                    error = validate_reingest_inputs(
+                        effective_kit_file.name if effective_kit_file else None,
+                        start_date_text_r,
+                        outputs=outputs_r,
+                    )
+                    if error:
+                        st.error(error)
+                    else:
+                        st.session_state["reingest_is_running"] = True
+                        st.rerun()
+
+                if is_reingest_running:
+                    outputs_r = _output_selection_from_checkboxes(
+                        kit=kit_r, workbook=workbook_r, slides=slides_r, client_deck=client_deck_r, scope_baseline=scope_baseline_r
+                    )
+                    error = validate_reingest_inputs(
+                        effective_kit_file.name if effective_kit_file else None,
+                        start_date_text_r,
+                        outputs=outputs_r,
+                    )
+                    if error:
+                        st.session_state["reingest_is_running"] = False
+                        st.error(error)
+                    else:
+                        last_stage_r: List[Optional[str]] = [None]
+                        try:
+                            resolved_provider_r, resolved_model_r, resolved_mock_r, resolved_cache_mode_r = resolve_llm_settings(
+                                admin_unlocked_r, provider=provider_r, model=model_r, mock=mock_r, cache_mode=cache_mode_r
+                            )
+                            with st.status("Starting...", expanded=True) as status_box_r:
+                                status_updater_r = StageStatusUpdater(status_box_r, last_stage_r)
+                                result_r = _run_reingest(
+                                    uploaded_kit_file=effective_kit_file,
+                                    start_date_text=start_date_text_r,
+                                    governance_tier=governance_tier_r,
+                                    contract_type=contract_type_r,
+                                    pmo_lead_field=pmo_lead_r,
+                                    delivery_lead_field=delivery_lead_r,
+                                    talent_pm_field=talent_pm_r,
+                                    provider=resolved_provider_r,
+                                    model=resolved_model_r,
+                                    mock=resolved_mock_r,
+                                    cache_mode=resolved_cache_mode_r,
+                                    outputs=outputs_r,
+                                    on_progress=status_updater_r.update,
+                                )
+                                status_updater_r.complete("Run complete.")
+                            st.session_state["reingest_run_result"] = result_r
+                        except RuntimeError as exc:
+                            st.error(str(exc))
+                        except Exception as exc:  # noqa: BLE001 -- HTL-26: a clear, stage-specific message,
+                            # never a bare "something went wrong" and never a raw traceback.
+                            st.error(format_run_error(exc, last_stage_r[0]))
+                        finally:
+                            st.session_state["reingest_is_running"] = False
+
+                if st.session_state.get("reingest_run_result") is not None:
+                    _render_results(st.session_state["reingest_run_result"])

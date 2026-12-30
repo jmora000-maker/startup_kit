@@ -463,7 +463,7 @@ def _render_fact_review_page() -> None:
 
 
 def main() -> None:
-    st.set_page_config(page_title="PMO Startup Kit", layout="wide")
+    st.set_page_config(page_title="Generate a Startup Kit", layout="wide")
     page = st.sidebar.radio(
         "Page",
         ["Generate / Re-ingest", "Fact Review", "Manage Runs"],
