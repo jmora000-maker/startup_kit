@@ -24,6 +24,7 @@ class GovernanceDeckResult:
     slides_count: int
     trace_entries_count: int
     project_name: str
+    model: Optional[GovernanceDeckModel] = None
 
 
 def export_governance_deck(
@@ -66,6 +67,7 @@ def export_governance_deck(
         slides_count=total_slides,
         trace_entries_count=len(model.manifest.entries),
         project_name=baseline.project_name,
+        model=model,
     )
 
 

@@ -26,6 +26,7 @@ class ClientDeckResult:
     slides_count: int
     trace_entries_count: int
     project_name: str
+    model: Optional[ClientDeckModel] = None
 
 
 def export_client_deck(
@@ -53,6 +54,7 @@ def export_client_deck(
         slides_count=total_slides,
         trace_entries_count=len(model.manifest.entries),
         project_name=baseline.project_name,
+        model=model,
     )
 
 
