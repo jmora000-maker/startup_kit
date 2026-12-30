@@ -30,6 +30,7 @@ Same repo, new branch — not a new clone or a separate repo. The agent layer ca
 5. **Extend the existing oracle/test suite — don’t fork it.** New agent-layer tests run alongside the current oracle suite, in the same harness, so the regression requirements (`BAS-03`, `SCH-04`, `DCK-06`, `RES-04`) are comparing against the same baseline before and after.
 6. **Build order follows this doc’s Status column, not file order.** Baseline → Schedule → Deck first (`New`, real-code hookups already filled in). Resolver’s retry loop (`RES-03`) stays off the branch until its live-test condition is actually met — don’t let that PR land ahead of the evidence.
 7. **Link both specs from the repo.** Add the Project Spec and this Consolidated Spec doc’s links to the repo’s `README.md` or `CONTRIBUTING.md`, the same way the real repo’s own `spec/` folder is the first thing a contributor is pointed to.
+8. **Major version bump on deploy.** User decision (2026-12-29): when the agent layer work finishes and deploys, this ships as a major version bump, not a routine release — reflecting that this changes the generation pipeline’s architecture (deterministic → agentic), not just its outputs.
 
 | ID | Requirement | Status | Test |
 | --- | --- | --- | --- |
