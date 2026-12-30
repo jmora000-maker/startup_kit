@@ -285,3 +285,80 @@ def test_methodology_neutrality_no_agile_jargon_in_scope_baseline():
         for pat in banned_agile_patterns:
             matches = re.findall(pat, full_doc_text, flags=re.IGNORECASE)
             assert not matches, f"Found forbidden Agile/Scrum term matching '{pat}' in {variant} Scope Baseline: {matches}"
+
+
+@pytest.mark.parametrize(
+    "contract_type,expected_slug",
+    [
+        ("Fixed Bid", "Fixed_Bid"),
+        ("Time and Materials", "Time_and_Materials"),
+        ("Programmatic", "Programmatic"),
+    ],
+)
+def test_bas04_single_contract_variant_per_run(contract_type: str, expected_slug: str, tmp_path: Path):
+    """BAS-04: Each run produces exactly one contract-type variant and excludes the other two."""
+    from src.review_ui.constants import CONTRACT_TYPES
+
+    assert contract_type in CONTRACT_TYPES
+
+    variant_markers = {
+        "Fixed Bid": [
+            "fixed-fee milestone price",
+            "Billing is tied directly to formal deliverable and milestone acceptance.",
+            "Milestone price is fixed; delivery team manages internal effort variance",
+        ],
+        "Time and Materials": [
+            "Billing is based on approved timesheets and authorized effort burn.",
+            "total spend is strictly bounded by contractual NTE ceiling",
+            "authorized weekly hourly capacity",
+        ],
+        "Programmatic": [
+            "flat weekly retainer fees per active sprint cycle",
+            "at least 2 sprints of Definition-of-Ready backlog",
+            "Client PO decides; Product Manager confirms capacity; zero CO required.",
+        ],
+    }
+    variant_slugs = {
+        "Fixed Bid": "Fixed_Bid",
+        "Time and Materials": "Time_and_Materials",
+        "Programmatic": "Programmatic",
+    }
+
+    baseline = _create_sample_baseline(contract_type)
+    result = export_scope_baseline(baseline, tmp_path, llm_client=None)
+
+    # Exactly one .docx file emitted, matching only the requested variant slug
+    emitted_files = list(tmp_path.glob("*.docx"))
+    assert len(emitted_files) == 1
+    assert emitted_files[0] == result.file_path
+    assert result.variant == contract_type
+    assert expected_slug in result.file_path.name
+    for other_variant, other_slug in variant_slugs.items():
+        if other_variant != contract_type:
+            assert other_slug not in result.file_path.name
+
+    # Collect all rendered text from paragraphs, table cells, and footers
+    rendered_doc = docx.Document(str(result.file_path))
+    parts = [p.text for p in rendered_doc.paragraphs]
+    for table in rendered_doc.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                parts.append(cell.text)
+    for section in rendered_doc.sections:
+        for p in section.footer.paragraphs:
+            parts.append(p.text)
+    full_text = "\n".join(parts)
+
+    # Selected variant's distinguishing framing IS present
+    for marker in variant_markers[contract_type]:
+        assert marker in full_text, f"Expected marker missing for {contract_type}: {marker!r}"
+
+    # Other two variants' distinguishing framing and labels are ABSENT
+    for other_variant, markers in variant_markers.items():
+        if other_variant == contract_type:
+            continue
+        assert f"Commercial Structure: {other_variant}" not in full_text
+        for marker in markers:
+            assert marker not in full_text, (
+                f"Found {other_variant} marker {marker!r} leaking into {contract_type} Scope Baseline"
+            )
