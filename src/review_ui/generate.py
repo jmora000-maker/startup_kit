@@ -32,6 +32,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from src.agentic.resolver import build_resolver_retry_hook
 from src.config import config
 from src.core.outputs import OutputSelection, RunResult
 from src.generators.scope_baseline.models import ScopeBaselineCritiqueError
@@ -469,6 +470,7 @@ def _run_generate(
         start_date=start_date,
         on_progress=on_progress,
         pause_for_review=pause_for_review,
+        retry_hook=build_resolver_retry_hook(max_retries=config.max_extraction_retries),
     )
 
 

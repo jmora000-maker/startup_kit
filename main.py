@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 from typing import Optional, Union
 
+from src.agentic.resolver import build_resolver_retry_hook
 from src.config import config, normalize_person_name
 from src.extractors.service import IngestionService
 from src.llm.client import LangChainLLMClient, MockLLMClient, CachingLLMClient
@@ -519,6 +520,7 @@ def main():
             talent_pm=talent_pm,
             outputs=outputs,
             start_date=parsed_start_date,
+            retry_hook=build_resolver_retry_hook(max_retries=config.max_extraction_retries),
         )
 
         # HTL-16 Group 3: the orchestrator no longer prints; main.py prints the returned

@@ -5,7 +5,7 @@ import json
 import logging
 import re
 from datetime import date
-from typing import Any, Dict, List, Optional, Set, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 from pydantic import BaseModel
 
@@ -17,12 +17,26 @@ from src.core.models import (
     ValidationFinding,
     ValidationReport,
 )
+from src.llm.fidelity_audit import (
+    PROVENANCE_GROUNDED_PRIMARY,
+    PROVENANCE_GROUNDED_SUPPORTING,
+    PROVENANCE_SUPPORTING_CONFLICTS_SOW,
+    PROVENANCE_UNGROUNDED,
+    audit_extraction_fidelity,
+)
 from src.llm.parsers import format_documents_for_prompt
 from src.llm.validation import validate_and_repair_baseline
 
 logger = logging.getLogger(__name__)
 
 _PATH_TOKEN_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)|\[(\d+)\]")
+_FIDELITY_TAG_RE = re.compile(r"^\[([a-z0-9_]+)\]")
+_FIDELITY_TIER_RANK: Dict[str, int] = {
+    PROVENANCE_GROUNDED_PRIMARY: 0,
+    PROVENANCE_GROUNDED_SUPPORTING: 1,
+    PROVENANCE_UNGROUNDED: 2,
+    PROVENANCE_SUPPORTING_CONFLICTS_SOW: 3,
+}
 
 _RESOLVER_SYSTEM_PROMPT = (
     "You are a precision data-extraction verifier. "
@@ -51,6 +65,58 @@ def _select_retryable_findings(report: ValidationReport) -> List[ValidationFindi
 def _finding_key(finding: ValidationFinding) -> Tuple[str, Optional[str], Optional[str]]:
     """Stable identity key used to check whether a specific finding cleared."""
     return (finding.invariant_id, finding.field_path, finding.item_id)
+
+
+def _fidelity_tier_from_finding(finding: ValidationFinding) -> Optional[str]:
+    match = _FIDELITY_TAG_RE.match((finding.message or "").strip())
+    return match.group(1) if match else None
+
+
+def _worst_fidelity_tier(findings: Sequence[ValidationFinding]) -> int:
+    worst = 0
+    for f in findings:
+        if f.severity not in ("error", "warning"):
+            continue
+        tier = _fidelity_tier_from_finding(f)
+        rank = _FIDELITY_TIER_RANK.get(tier or "", 2)
+        if rank > worst:
+            worst = rank
+    return worst
+
+
+def _fidelity_finding_signature(
+    finding: ValidationFinding,
+) -> Tuple[str, Optional[str], Optional[str], Optional[str]]:
+    tier = _fidelity_tier_from_finding(finding)
+    return (finding.severity, tier, finding.found, finding.expected)
+
+
+def build_resolver_retry_hook(
+    max_retries: Optional[int] = None,
+) -> Callable[
+    [StartupKitBaseline, ValidationReport, List[ExtractedDocument], ILLMClient, Optional[str]],
+    Tuple[StartupKitBaseline, ValidationReport, Optional[List[str]]],
+]:
+    """Build a ``RetryHook`` bound to ``resolve_extraction_findings`` (RES-08)."""
+    effective_retries = config.max_extraction_retries if max_retries is None else max_retries
+
+    def _hook(
+        baseline: StartupKitBaseline,
+        validation_report: ValidationReport,
+        documents: List[ExtractedDocument],
+        llm_client: ILLMClient,
+        date_conflict_warning: Optional[str],
+    ) -> Tuple[StartupKitBaseline, ValidationReport, Optional[List[str]]]:
+        return resolve_extraction_findings(
+            baseline=baseline,
+            validation_report=validation_report,
+            documents=documents,
+            llm_client=llm_client,
+            date_conflict_warning=date_conflict_warning,
+            max_retries=effective_retries,
+        )
+
+    return _hook
 
 
 def _parse_field_path(field_path: str) -> List[Union[str, int]]:
@@ -310,6 +376,18 @@ def resolve_extraction_findings(
                 )
                 continue
 
+            before_fidelity = audit_extraction_fidelity(
+                current_baseline,
+                documents,
+                field_paths={target_path},
+            )
+            before_worst_tier = _worst_fidelity_tier(before_fidelity)
+            before_sigs = {
+                _fidelity_finding_signature(f)
+                for f in before_fidelity
+                if f.severity in ("error", "warning")
+            }
+
             candidate = _apply_allowlisted_patch(
                 current_baseline,
                 target_path,
@@ -320,6 +398,42 @@ def resolve_extraction_findings(
                 candidate,
                 date_conflict_warning=date_conflict_warning,
             )
+
+            # RES-08: Re-check extraction fidelity on the patched field only.
+            after_fidelity = audit_extraction_fidelity(
+                candidate,
+                documents,
+                field_paths={target_path},
+            )
+            after_worst_tier = _worst_fidelity_tier(after_fidelity)
+            after_sigs = {
+                _fidelity_finding_signature(f)
+                for f in after_fidelity
+                if f.severity in ("error", "warning")
+            }
+            new_fidelity_findings = after_sigs - before_sigs
+            if after_worst_tier > before_worst_tier or new_fidelity_findings:
+                logger.warning(
+                    "Resolver retry %d/%d for %s (%s) rejected due to BAS-12 fidelity regression "
+                    "(tier %d -> %d, %d new finding(s)).",
+                    attempt,
+                    retries_limit,
+                    finding.invariant_id,
+                    target_path,
+                    before_worst_tier,
+                    after_worst_tier,
+                    len(new_fidelity_findings),
+                )
+                continue
+
+            # Preserve unrelated BAS-12 findings from current_report and replace target_path's.
+            preserved_fidelity = [
+                f
+                for f in current_report.findings
+                if f.invariant_id == "BAS-12" and f.field_path != target_path
+            ]
+            candidate_report.findings.extend(preserved_fidelity)
+            candidate_report.findings.extend(after_fidelity)
 
             target_still_flagged = any(
                 f.severity in ("error", "warning") and _finding_key(f) == key

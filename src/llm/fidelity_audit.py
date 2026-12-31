@@ -766,17 +766,21 @@ def audit_extraction_fidelity(
     baseline: StartupKitBaseline,
     documents: Sequence[ExtractedDocument],
     amount_tolerance_pct: float = DEFAULT_AMOUNT_TOLERANCE_PCT,
+    field_paths: Optional[Set[str]] = None,
 ) -> List[ValidationFinding]:
     """Audit numeric and dated claims in ``baseline`` against ingested ``documents``.
 
     Returns an empty list when ``documents`` is empty. Emits a single ``corpus_incomplete`` warning
-    when documents contain less than ``MIN_CORPUS_CHARS`` characters of extracted text.
+    when documents contain less than ``MIN_CORPUS_CHARS`` characters of extracted text (unless
+    ``field_paths`` is provided for a targeted single-field re-audit).
     """
     if not documents:
         return []
 
     index = build_source_claim_index(documents)
     if index.total_chars < MIN_CORPUS_CHARS:
+        if field_paths is not None:
+            return []
         return [
             ValidationFinding(
                 invariant_id="BAS-12",
@@ -795,6 +799,8 @@ def audit_extraction_fidelity(
     seen_keys: Set[Tuple[str, str, str, str]] = set()
 
     for field_path, text in _collect_audited_fields(baseline):
+        if field_paths is not None and field_path not in field_paths:
+            continue
         claims = extract_claims_from_text(text)
 
         for cur in claims.currency:
