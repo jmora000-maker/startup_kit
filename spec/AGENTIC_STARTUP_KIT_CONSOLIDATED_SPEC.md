@@ -161,6 +161,16 @@ Confirmed on investigation: Anthropic **is** the real default (`LangChainLLMClie
 
 **Scope:** `StartupKitController.generate_from_baseline()` already exposes both `on_progress` (stage-level) and `on_artifact_update` (ARCH-02’s per-artifact `ArtifactState` callback) hooks. Wire Fact Review’s generation call to both, rendering a live-updating Streamlit status display (e.g. `st.status()`/`st.spinner()` driven by these callbacks) showing which stage/artifact is currently running, consistent with ARCH-02’s per-artifact cards on the completion screen — this should reuse those hooks rather than build a new progress mechanism from scratch. Investigate first whether Generate/Re-ingest’s existing status display already does this correctly and can be reused/mirrored, or whether it has the same gap.
 
+## HIL-01: Fail-closed artifacts should pause inline with a HIL checkpoint, accept corrected input, and retry — not just terminate
+
+**Status: Pending.** Raised 2026-12-31, directly motivated by the DEL-18/M1 `missing_dates` failure: today, when an artifact fails closed (SCH-07’s `TaskPlanningError`, or any other fail-closed generator under ARCH-02’s per-artifact model), generation simply terminates for that artifact with an escalation note, and the user has to separately find the right field in Fact Review, correct it, and click Generate again for the whole run. Decided scope (user confirmed):
+
+1. **Checkpoint location:** a new inline pause within the Generate flow itself — not routed back through Fact Review. When an artifact fails closed, the Generate page pauses mid-run and shows the specific blocker (e.g. M1’s inverted/missing window) in a modal or panel right there, accepts corrected input, and auto-resumes without the user leaving the page. This shares UI surface with UX-01’s live progress display (both touch the same Generate-flow status rendering) — sequence HIL-01 after UX-01 ships, and build on the same `on_artifact_update`/`ArtifactState` plumbing.
+2. **Scope:** general, not Schedule-specific — applies to any agent that fails closed on ARCH-02’s per-artifact model (Resolver, Scope Baseline, Schedule/SCH-07, etc.), not just SCH-07.
+3. **Retry scope:** only the failed artifact re-runs on resume (e.g. just Schedule) — artifacts that already completed successfully in the same run (e.g. Scope Baseline) are not re-run, consistent with ARCH-02’s independent try/except-per-generator isolation.
+
+**Open design question, needs investigation before an implementation prompt can be written:** `StartupKitController.generate_from_baseline()` today is a single synchronous call per artifact with no pause/resume mechanism — supporting an inline HIL checkpoint means the orchestrator needs some way to (a) surface a distinguishable “needs input” state per artifact (reusing `TaskPlanEscalation`’s structured notes, not just free text), (b) let the Generate page collect corrected input against the *specific* field(s) the escalation names, and (c) re-invoke only that one artifact’s generator with the amended baseline data, without re-running the others or re-reading/re-validating the whole baseline from scratch. Investigation prompt to follow once UX-01 is further along.
+
 ## Agent spec: Resolver
 
 | ID | Requirement | Status | Test |
