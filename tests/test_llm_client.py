@@ -867,3 +867,144 @@ def test_openai_new_client_inherits_unsupported_model_cache():
     )
 
     assert client._openai_chat_model.temperature is None
+
+
+def test_default_provider_uses_config_anthropic(monkeypatch):
+    """CFG-01: LangChainLLMClient() with no override resolves to anthropic when config.default_provider says so."""
+    from src.llm import client as llm_client_mod
+
+    monkeypatch.setattr(llm_client_mod.config, "default_provider", "anthropic")
+    client = LangChainLLMClient(
+        api_key="sk-ant-test",
+        openai_api_key="sk-openai-test",
+    )
+    assert client.configured_default_provider == "anthropic"
+    assert client.primary_provider == "anthropic"
+    assert client.provider_selection_reason == "default"
+
+
+def test_default_provider_follows_config_openai_when_both_keys_present(monkeypatch):
+    """CFG-01: LangChainLLMClient() reads config.default_provider instead of hardcoding 'anthropic'."""
+    from src.llm import client as llm_client_mod
+
+    monkeypatch.setattr(llm_client_mod.config, "default_provider", "openai")
+    client = LangChainLLMClient(
+        api_key="sk-ant-test",
+        openai_api_key="sk-openai-test",
+    )
+    assert client.configured_default_provider == "openai"
+    assert client.primary_provider == "openai"
+    assert client.provider_selection_reason == "default"
+
+
+def test_invalid_configured_default_provider_fails_loudly(monkeypatch):
+    """CFG-01: A typo in LLM_PROVIDER / config.default_provider (like 'anthropi') raises ValueError."""
+    from src.llm import client as llm_client_mod
+
+    monkeypatch.setattr(llm_client_mod.config, "default_provider", "anthropi")
+    with pytest.raises(ValueError, match="Invalid configured default LLM provider 'anthropi'"):
+        LangChainLLMClient(
+            api_key="sk-ant-test",
+            openai_api_key="sk-openai-test",
+        )
+
+
+def test_provider_marker_visible_for_default_and_override(monkeypatch, caplog):
+    """CFG-01: Every call records provider_used / matches_default / selection and warns on non-default."""
+    import logging
+    from src.llm import client as llm_client_mod
+
+    monkeypatch.setattr(llm_client_mod.config, "default_provider", "anthropic")
+
+    mock_anthropic = MagicMock()
+    mock_structured_ant = MagicMock()
+    mock_structured_ant.invoke.return_value = SampleSchema(title="From Anthropic", score=99)
+    mock_anthropic.with_structured_output.return_value = mock_structured_ant
+
+    mock_openai = MagicMock()
+    mock_structured_oai = MagicMock()
+    mock_structured_oai.invoke.return_value = SampleSchema(title="From OpenAI", score=88)
+    mock_openai.with_structured_output.return_value = mock_structured_oai
+
+    with caplog.at_level(logging.INFO, logger="src.llm.client"):
+        default_client = LangChainLLMClient(chat_model=mock_anthropic, openai_chat_model=mock_openai)
+        default_client.generate_structured("Test default", SampleSchema)
+        assert default_client.last_provider_used == "anthropic"
+        assert default_client.last_provider_matches_default is True
+        assert default_client.last_provider_info["selection"] == "default"
+
+        override_client = LangChainLLMClient(
+            primary_provider="openai",
+            chat_model=mock_anthropic,
+            openai_chat_model=mock_openai,
+        )
+        override_client.generate_structured("Test override", SampleSchema)
+        assert override_client.last_provider_used == "openai"
+        assert override_client.last_provider_matches_default is False
+        assert override_client.last_provider_info["selection"] == "explicit_override"
+
+    assert any("NON-DEFAULT" in r.message for r in caplog.records if r.levelno == logging.WARNING)
+
+
+@pytest.mark.parametrize("bad_provider", ["anthropi", "garbage", "mistral", "open_ai"])
+def test_build_llm_client_rejects_unrecognized_provider(bad_provider):
+    """CFG-01 follow-up: unrecognized provider strings must raise loudly, never coerce to 'anthropic'."""
+    from src.orchestrator import build_llm_client
+
+    with pytest.raises(ValueError, match="Invalid LLM provider"):
+        build_llm_client(
+            provider=bad_provider,
+            anthropic_api_key="sk-ant-test",
+            openai_api_key="sk-openai-test",
+        )
+
+
+def test_build_llm_client_falsy_provider_uses_config_default(monkeypatch):
+    """CFG-01 follow-up: None or empty provider resolves to config.default_provider."""
+    from src import orchestrator
+
+    monkeypatch.setattr(orchestrator.config, "default_provider", "openai")
+    c_none = orchestrator.build_llm_client(
+        provider=None,
+        anthropic_api_key="sk-ant-test",
+        openai_api_key="sk-openai-test",
+    )
+    c_empty = orchestrator.build_llm_client(
+        provider="",
+        anthropic_api_key="sk-ant-test",
+        openai_api_key="sk-openai-test",
+    )
+    assert c_none.inner_client.primary_provider == "openai"
+    assert c_empty.inner_client.primary_provider == "openai"
+
+    monkeypatch.setattr(orchestrator.config, "default_provider", "anthropi")
+    with pytest.raises(ValueError, match="config.default_provider"):
+        orchestrator.build_llm_client(
+            provider=None,
+            anthropic_api_key="sk-ant-test",
+            openai_api_key="sk-openai-test",
+        )
+
+
+@pytest.mark.parametrize(
+    "provider_input,expected",
+    [
+        ("anthropic", "anthropic"),
+        ("claude", "anthropic"),
+        ("openai", "openai"),
+        ("open-ai", "openai"),
+        ("gpt", "openai"),
+        ("chatgpt", "openai"),
+    ],
+)
+def test_build_llm_client_valid_provider_aliases(monkeypatch, provider_input, expected):
+    """CFG-01 follow-up: known Anthropic and OpenAI aliases resolve accurately."""
+    from src import orchestrator
+
+    monkeypatch.setattr(orchestrator.config, "default_provider", "anthropic")
+    client = orchestrator.build_llm_client(
+        provider=provider_input,
+        anthropic_api_key="sk-ant-test",
+        openai_api_key="sk-openai-test",
+    )
+    assert client.inner_client.primary_provider == expected

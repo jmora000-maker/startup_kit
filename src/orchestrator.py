@@ -48,6 +48,7 @@ from src.llm.parsers import (
 from src.llm.aggregator import BaselineAggregator
 from src.generators.docx_generator import DocxGenerator
 from src.generators.pmo_workbook import export_pmo_workbook, PMOWorkbookResult
+from src.generators.pmo_workbook.task_planning import TaskPlanningError, rollup_milestone_risk
 from src.generators.pmo_workbook.builder import build_workbook_model
 from src.generators.pmo_workbook.rows import WorkbookModel
 from src.generators.onboarding_deck import export_onboarding_deck, OnboardingDeckResult
@@ -81,8 +82,13 @@ def _noop_progress(stage: str, detail: str = "") -> None:
     pass
 
 
+_OPENAI_PROVIDER_ALIASES = frozenset({"openai", "open-ai", "gpt", "chatgpt"})
+_ANTHROPIC_PROVIDER_ALIASES = frozenset({"anthropic", "claude"})
+_ALL_PROVIDER_ALIASES = _OPENAI_PROVIDER_ALIASES | _ANTHROPIC_PROVIDER_ALIASES
+
+
 def build_llm_client(
-    provider: str = "anthropic",
+    provider: Optional[str] = None,
     model: Optional[str] = None,
     anthropic_api_key: str = "",
     openai_api_key: str = "",
@@ -110,9 +116,18 @@ def build_llm_client(
         logger.info("Using offline Mock LLM client for deterministic generation.")
         return create_mock_llm_client()
 
-    provider_normalized = (
-        "openai" if provider and provider.lower() in ("openai", "open-ai", "gpt", "chatgpt") else "anthropic"
-    )
+    raw_provider = (provider if provider and provider.strip() else getattr(config, "default_provider", "")) or ""
+    provider_key = raw_provider.lower().strip()
+    if provider_key in _OPENAI_PROVIDER_ALIASES:
+        provider_normalized = "openai"
+    elif provider_key in _ANTHROPIC_PROVIDER_ALIASES:
+        provider_normalized = "anthropic"
+    else:
+        source = "provider argument" if (provider and provider.strip()) else "config.default_provider / LLM_PROVIDER"
+        raise ValueError(
+            f"Invalid LLM provider {raw_provider!r} (from {source}). "
+            f"Expected one of {sorted(_ALL_PROVIDER_ALIASES)}."
+        )
 
     if provider_normalized == "openai":
         if not openai_api_key and not anthropic_api_key:
@@ -714,14 +729,38 @@ class StartupKitController:
                 logger.info("Exporting Project Delivery Workbook to %s", out_path)
                 _set_artifact("schedule", ArtifactState(status="running"))
                 try:
-                    wb_result = export_pmo_workbook(baseline, out_path, start_date=start_date, llm_client=self.llm_client)
+                    wb_result = export_pmo_workbook(
+                        baseline,
+                        out_path,
+                        start_date=start_date,
+                        llm_client=self.llm_client,
+                        require_task_planning=True,
+                    )
                     wb_model = wb_result.model
                     written_paths.append(wb_result.file_path)
+                    ms_risks = wb_model.milestone_risk_flags if wb_model else {}
+                    overall_risk = rollup_milestone_risk(list(ms_risks.values())) if ms_risks else None
+                    schedule_notes: List[str] = []
+                    flagged_ms = [f"{mid}={lvl}" for mid, lvl in ms_risks.items() if lvl in ("MEDIUM", "HIGH")]
+                    if flagged_ms:
+                        schedule_notes.append(f"Schedule risk flags: {', '.join(flagged_ms)}")
                     _set_artifact(
                         "schedule",
                         ArtifactState(
                             status="complete",
+                            risk_flag=overall_risk,
+                            notes=schedule_notes,
                             files={wb_result.file_path.name: str(wb_result.file_path)},
+                        ),
+                    )
+                except TaskPlanningError as exc:
+                    logger.error("SCH-07 task planning failed for %d deliverable(s): %s", len(exc.escalations), exc)
+                    _set_artifact(
+                        "schedule",
+                        ArtifactState(
+                            status="failed",
+                            risk_flag="HIGH",
+                            notes=exc.escalation_notes,
                         ),
                     )
                 except Exception as exc:  # noqa: BLE001
