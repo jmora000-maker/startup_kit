@@ -560,3 +560,67 @@ def test_map_16_no_phantom_catalogue_entry_from_section_citation():
         expected_ref = ALL_UNDIVIDE_WORK_OUTPUTS[idx - 1][3]
         assert d.sow_reference == expected_ref
         assert "Section" not in (d.sow_reference or "")
+
+
+def test_bas_14_innfact_20_leaf_bullets_match_without_inv_39():
+    """BAS-14: InnFACT-style 20 leaf Work Output bullets (3.1=5, 3.2=2, 3.3=9, 3.4=4) match 20 deliverables without INV-39, ignoring ACT-* activity items."""
+    section_counts = [("3.1", 5), ("3.2", 2), ("3.3", 9), ("3.4", 4)]
+    deliverables = []
+    catalogue = []
+    seq = 1
+    for sec_label, count in section_counts:
+        for bullet_idx in range(1, count + 1):
+            deliv_id = f"DEL-{seq:02d}"
+            ref = f"WO-{seq:02d}"
+            title = f"InnFACT Work Output {sec_label}.{bullet_idx}"
+            deliverables.append(
+                Deliverable(
+                    id=deliv_id,
+                    name=title,
+                    description=f"Delivery of {title}.",
+                    owner="Toptal Delivery Team",
+                )
+            )
+            catalogue.append(
+                SOWWorkItem(
+                    reference=ref,
+                    reference_kind="Synthetic",
+                    title=title,
+                    phase="P1",
+                    owner="Toptal",
+                    type="Analysis",
+                    deliverable_id=deliv_id,
+                )
+            )
+            seq += 1
+
+    # Add non-Work-Output Section 2 Activity items; these must be excluded from INV-39 comparison.
+    catalogue.extend([
+        SOWWorkItem(reference="ACT-PS-01", reference_kind="Synthetic", title="Kickoff and stakeholder working sessions", phase="P1", owner="Toptal", type="Analysis"),
+        SOWWorkItem(reference="ACT-UX-01", reference_kind="Synthetic", title="High-level user flow synthesis", phase="P1", owner="Toptal", type="Analysis"),
+        SOWWorkItem(reference="Activity 2.1", reference_kind="Task or WBS code", title="Current-state walkthrough", phase="P1", owner="Toptal", type="Analysis"),
+    ])
+
+    baseline = StartupKitBaseline(
+        project_name="InnFACT Product Discovery Phase",
+        deliverables=deliverables,
+        milestones=[Milestone(id="M1", description="Phase 1 - Product Discovery")],
+        sow_stories_catalogue=catalogue,
+        backlog_seed=[],
+    )
+
+    validate_and_repair_baseline(baseline)
+
+    inv39_findings = [f for f in baseline.validation_report.findings if f.invariant_id == "INV-39"]
+    assert len(deliverables) == 20
+    assert inv39_findings == []
+
+
+def test_bas_14_scope_decomposition_prompt_mandates_bullet_level_granularity():
+    """BAS-14: SCOPE_DECOMPOSITION_PROMPT explicitly requires 1:1 leaf bullet extraction and forbids mixing headings."""
+    from src.llm.prompts import SCOPE_DECOMPOSITION_PROMPT
+
+    assert "strict 1:1 bullet-level mapping" in SCOPE_DECOMPOSITION_PROMPT
+    assert "never one entry per parent heading" in SCOPE_DECOMPOSITION_PROMPT
+    assert "Do NOT emit heading-level or category-level entries" in SCOPE_DECOMPOSITION_PROMPT
+    assert "WO-3.1" in SCOPE_DECOMPOSITION_PROMPT

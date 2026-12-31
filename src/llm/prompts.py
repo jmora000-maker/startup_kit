@@ -168,11 +168,12 @@ DOCUMENTS CONTENT:
 SCOPE_DECOMPOSITION_PROMPT = """Analyze the provided project documents and deliverables to extract the SOW Work Item Catalogue and preliminary backlog work packages.
 
 INSTRUCTIONS FOR SOW WORK ITEMS:
-1. Extract all individual SOW work items (stories, deliverable numbers, work output row items, or contracted scope items) listed in the SOW (e.g. from Section 4 Work Output table, or from Section 2 Activities when there is no Work Output table).
-2. For each work item:
-   - reference: SOW reference identifier (e.g. 'SOW-01', 'Story 1', 'Deliverable 1.1', or 'Section 3.1').
+1. When the SOW presents Work Output as distinct bullet points, table rows, or numbered scope items (including bullets grouped under numbered sub-headings such as '3.1' with 5 bullets and '3.2' with 2 bullets), extract EVERY single individual, separately-bulleted Work Output item as its own separate work item (strict 1:1 bullet-level mapping, never one entry per parent heading, and no consolidation or merging of distinct bullets).
+2. Do NOT emit heading-level or category-level entries (e.g., 'Section 3.1', 'WO-3.1', or 'Work Output 3.1' representing a parent group) alongside leaf Work Output bullets — extract only the leaf bullets. When a SOW has NO Work Output list/table, fall back to individual contracted scope items or activity bullets (do not invent items or mix section headings into the list).
+3. For each work item:
+   - reference: SOW reference identifier for the individual item (e.g. 'SOW-01', 'Story 1', 'Deliverable 1.1', or synthetic leaf code 'WO-01', 'WO-M1-01'). Do NOT use parent category/section heading labels (e.g. 'Section 3.1', 'WO-3.1') for grouped Work Output items.
    - reference_kind: 'Story ID', 'Deliverable number', 'Task or WBS code', 'Section', or 'Synthetic'.
-   - title: The EXACT descriptive title or heading as written in the SOW's Work Output table, or from its activity text when the SOW has no Work Output table. If no title is found, leave it empty.
+   - title: The EXACT descriptive title or wording of that individual Work Output bullet/row as written in the SOW, or from its activity text when the SOW has no Work Output table. If no title is found, leave it empty.
    - phase: Delivery phase code (e.g. 'P1', 'P2a', 'P2b', 'P3') if stated or grouped under a phase.
    - owner: 'Toptal' or 'Client' (default 'Toptal' unless explicitly client-owned).
    - type: 'Build', 'Test', 'Integration', 'Certification', 'Analysis', or 'Documentation'.

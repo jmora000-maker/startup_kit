@@ -224,7 +224,7 @@ Steps run in exact order:
 | 8 | `validate_talent_and_leadership` (`:702-766`) — KIT-10 | **Repair only** | Applies `config.{pmo_lead, delivery_manager, talent_pm}` if set, otherwise normalizes empty/placeholder names to `"[UNASSIGNED - TO BE CONFIRMED]"`. Creates a default `TalentOnboardingRecord` if missing, and populates a 4-role default `delivery_talent_roster` if empty. | None. |
 | 9 | `validate_decision_owners` (`:769-795`) — KIT-11 | **Repair only** | Maps decision owners to a closed role set (`PMO Lead`, `Director, PMO`, `Delivery Manager`, `Talent PM`, `Client Approver`, `Client Sponsor`, `Client`, `Toptal`), defaulting unknown values to `"Client"` (if `"client"` in string) or `"Toptal"`. | None. |
 | 10 | `validate_commercial_guardrails` (`:819-848`) — CHK-06 | **Both** | **Fixed Bid only** (`lines 825-827`): preserves compliant extracted fields verbatim; replaces empty fields silently with `_FIXED_BID_GUARDRAIL_DEFAULTS` (`lines 803-816`); replaces any field matching `_FIXED_BID_BANNED_GUARDRAIL_TERMS` (`burn`, `hourly`, `hours`, `timesheets`, `rate cards`, `nte`, `not-to-exceed`, `effort burn/variance/overrun/tracking`, `\d+%`, `lines 798-801`) with its default. Sets empty `margin_risk_indicator` to `"Low"`. | `CHK-06` `repaired` per sanitized field (no `field_path`, `:837-846`). |
-| 10b | `validate_deliverable_work_output_count` (`:851-875`) — VAL-12 | **Flag only** | Counts non-Section `sow_stories_catalogue` items representing Work Outputs / Deliverables / Tasks / `SOW-` items and compares against `len(baseline.deliverables)`. | `INV-39` `warning` on mismatch (no `field_path`, `:868-875`). |
+| 10b | `validate_deliverable_work_output_count` (`:856-880`) — VAL-12 | **Flag only** | Counts non-Section `sow_stories_catalogue` items representing bullet-level Work Outputs / Deliverables / Tasks / `SOW-` items (excluding non-Work-Output `ACT-*`/`Activity` entries) and compares against `len(baseline.deliverables)`. Aligned with `SCOPE_DECOMPOSITION_PROMPT`'s 1:1 leaf bullet-level extraction rule (BAS-14). | `INV-39` `warning` on mismatch (no `field_path`, `:873-880`). |
 | 11 | `ReadinessScoringEngine.synchronize_checklist_with_artifacts` (`:922-923`) | **Repair only** | Re-synchronizes G-01 readiness checklist items against the repaired baseline state. | None. |
 | 12 | Report attachment (`:926-928`) — VAL-07 | — | Constructs `ValidationReport(findings=findings)` and attaches it to `baseline.validation_report`. | Returns `ValidationReport`. |
 
@@ -256,7 +256,10 @@ LLM to re-extract one field, applies the patch to a `deepcopy`, re-runs
   - `severity == "repaired"` (informational/already-fixed entries such as `INV-01`, `INV-07`,
     `CHK-06`).
   - Any `error`/`warning` with `field_path is None` (for example `INV-01` gate count mismatch,
-    `INV-38` award-date conflict, or `INV-39` deliverable/work-output count mismatch). In
+    `INV-38` award-date conflict, or `INV-39` deliverable/work-output count mismatch — BAS-14
+    aligned `SCOPE_DECOMPOSITION_PROMPT` to 1:1 leaf bullet-level extraction and excluded
+    non-Work-Output `ACT-*`/`Activity` entries from `validate_deliverable_work_output_count` so
+    `INV-39` fires only on genuine consolidation/missing-deliverable mismatches). In
     `_format_escalation_notes()` (`resolver.py:208-228`), these are formatted as:
     `"{invariant_id}: escalated without retry (not a single-field target). {message}"`.
 

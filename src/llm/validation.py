@@ -848,16 +848,24 @@ def validate_commercial_guardrails(baseline: StartupKitBaseline, findings: List[
         cg.margin_risk_indicator = "Low"
 
 
+_NON_WORK_OUTPUT_REF_REGEX = re.compile(
+    r'^\s*(?:ACT(?:IVITY)?[-\s]|SEC(?:TION)?\b)',
+    re.IGNORECASE,
+)
+
+
 def validate_deliverable_work_output_count(baseline: StartupKitBaseline, findings: List[ValidationFinding]) -> None:
     """VAL-12 / INV-39: Flag mismatch between count of distinct Work Output items and Deliverable count."""
     catalogue = baseline.sow_stories_catalogue or []
     if not catalogue or not baseline.deliverables:
         return
 
-    # Check for Work Output / Deliverable / Synthetic scope items representing SOW Work Output table bullets
+    # Check for Work Output / Deliverable / Synthetic scope items representing SOW Work Output table bullets.
+    # Exclude Section items and non-Work-Output activity items (e.g. ACT-* / Activity * from Section 2).
     wo_items = [
         item for item in catalogue
         if detect_sow_reference_kind(item.reference or "") != "Section"
+        and not _NON_WORK_OUTPUT_REF_REGEX.match(item.reference or "")
         and (
             item.reference_kind in ("Deliverable number", "Task or WBS code", "Synthetic")
             or any(k in (item.reference or "").upper() for k in ("WO", "WORK OUTPUT", "DELIVERABLE", "SOW-"))
