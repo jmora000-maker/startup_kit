@@ -1442,7 +1442,7 @@
         ],
         [
           "Contract Type Implications",
-          "Fixed Bid contract: Strict scope boundary controls, deliverable acceptance precision, and milestone contingency buffers are mandatory to protect margin [Standard PMO guardrail - confirm].",
+          "Fixed Bid: fixed fees are tied to four sequential milestones (P1 weeks 1–6, P2a weeks 7–16, P2b weeks 17–21, P3 weeks 22–26), each an acceptance gate. Any effort beyond the defined work output must go through a Change Order, or the delivery team absorbs it.",
           "PMO Lead",
           "Contract Model: Fixed Bid"
         ],
@@ -1454,43 +1454,43 @@
         ],
         [
           "Staffing Assumptions & Commercial Exposure",
-          "Fixed capacity and sprint budget allocations; headcount increases require formal scope amendment [Standard PMO guardrail - confirm].\n• Commercial Exposure: Delivery delays directly erode project margin. Scope creep without Change Order is prohibited [Standard PMO guardrail - confirm].",
+          "Team size is not specified. Toptal staff join the Client's daily standups and test Toptal-built work plus the listed Client-built certification items. Delivery depends on timely Client availability of domain users, domain experts, scientist UAT groups and the IdP team.\n• Commercial Exposure: Delivery delays directly erode project margin. Scope creep without Change Order is prohibited [Standard PMO guardrail - confirm].",
           "Talent PM / Delivery Manager",
           "Fixed scope; changes by Change Order"
         ],
         [
           "Approved & Non-Approved Work Rules",
-          "• Approved Work: Approved work is strictly defined by SOW deliverables. Any out-of-scope tasks require formal Change Order.\n• Non-Approved Work: Zero execution of out-of-scope requests without executed Change Order.",
+          "• Approved Work: Only the stories listed as work output under milestones P1–P3 and any signed Change Orders are authorized. Work starts only after the related Client-owned dependencies are complete.\n• Non-Approved Work: Zero execution of out-of-scope requests without executed Change Order.",
           "Delivery Manager / PMO Lead",
           "Zero Out-of-Scope Execution"
         ],
         [
           "Work-at-Risk Rules (PMO Lead owned)",
-          "Work-at-risk strictly forbidden on Fixed Bid without written PMO Lead and Director sign-off.",
+          "Starting Toptal work before its Client dependencies are complete, or beyond approved scope, is work at risk. It requires written PMO Lead approval and executive exception sign-off.",
           "PMO Lead (Exclusive Sign-off Authority)",
           "Pre-Approval / Exception Required"
         ],
         [
           "Change Control Triggers & Change Order Route",
-          "• Triggers: Any requirement change, client delay > 3 days, or deliverable rework exceeding standard window.\n• Route: PMO Lead leads -> DM aligns client -> Client approves -> Contracting issues change order",
+          "• Triggers: Material scope shift, timeline variance beyond agreed threshold, or deliverable criteria alteration.\n• Route: PMO Lead leads -> DM aligns client -> Client approves -> Contracting issues change order",
           "PMO Lead leads → DM aligns client → Client approves → Contracting issues change order",
           "Schedule slip > 3 days or acceptance rejection"
         ],
         [
           "Budget vs. Actuals & Variance Baseline",
-          "• Baseline Target: Fixed Bid commercial ceiling: milestone-based invoicing [Standard PMO guardrail - confirm].\n• Variance Baseline: Milestone acceptance gating without unapproved change orders.",
+          "• Baseline Target: [CONFIRMATION REQUIRED] No fee amount or budget cap is stated. The baseline is a fixed fee across four milestones over an estimated 26 weeks.\n• Variance Baseline: Milestone acceptance gating without unapproved change orders.",
           "PMO Lead / Delivery Manager",
           "Milestone acceptance and Change Order log review"
         ],
         [
           "Margin Risk Indicators",
-          "Margin Risk Level: Low — Scope containment, acceptance precision, and milestone contingency buffers tracked continuously [Standard PMO guardrail - confirm].",
+          "Margin Risk Level: Medium — Scope containment, acceptance precision, and milestone contingency buffers tracked continuously [Standard PMO guardrail - confirm].",
           "PMO Lead / Commercial Lead",
           "Active Margin Protection"
         ],
         [
           "Internal Escalation Thresholds",
-          "Milestone slip > 3 days or client acceptance rejection [Standard PMO guardrail - confirm].",
+          "Milestone slip beyond agreed threshold or client acceptance rejection [Standard PMO guardrail - confirm].",
           "Delivery Manager → PMO Lead → Director, PMO → VP, Delivery",
           "Immediate Escalation (<24h SLA)"
         ]
