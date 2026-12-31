@@ -143,12 +143,15 @@ class TaskPlanEscalation(BaseModel):
 
     def format_note(self) -> str:
         """Render a concise, human-actionable diagnostic string for ArtifactState.notes."""
-        window_part = ""
-        if self.available_working_days is not None and self.window_start and self.window_finish:
+        start_str = self.window_start.isoformat() if self.window_start is not None else "None"
+        finish_str = self.window_finish.isoformat() if self.window_finish is not None else "None"
+        if self.available_working_days is not None:
             window_part = (
-                f" Window: {self.window_start.isoformat()} to {self.window_finish.isoformat()} "
+                f" Window: {start_str} to {finish_str} "
                 f"({self.available_working_days} working days)."
             )
+        else:
+            window_part = f" Window: {start_str} to {finish_str}."
         p_part = ""
         if self.last_p50_days is not None:
             overshoot = (

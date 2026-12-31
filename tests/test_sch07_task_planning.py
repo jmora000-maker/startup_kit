@@ -258,3 +258,30 @@ def test_orchestrator_requires_task_planning_even_without_llm_client(tmp_path: P
     assert sched.status == "failed"
     assert any("llm_unavailable" in n for n in sched.notes)
     assert sched.files == {}
+
+
+@pytest.mark.parametrize(
+    "deliv_start,deliv_finish,expected_window",
+    [
+        (date(2027, 1, 4), date(2026, 11, 10), "Window: 2027-01-04 to 2026-11-10."),
+        (None, date(2026, 11, 10), "Window: None to 2026-11-10."),
+        (date(2027, 1, 4), None, "Window: 2027-01-04 to None."),
+        (None, None, "Window: None to None."),
+    ],
+)
+def test_missing_dates_escalation_note_exposes_window_dates(
+    deliv_start, deliv_finish, expected_window
+):
+    baseline = _make_baseline(deliv_name="Estimated Timeline, Team Size and Effort")
+    with pytest.raises(TaskPlanningError) as exc_info:
+        plan_deliverable_tasks(
+            deliverable=baseline.deliverables[0],
+            milestone=baseline.milestones[0],
+            deliv_start=deliv_start,
+            deliv_finish=deliv_finish,
+            llm_client=None,
+        )
+
+    note = exc_info.value.escalation_notes[0]
+    assert "missing_dates after 0 attempt(s)." in note
+    assert expected_window in note
