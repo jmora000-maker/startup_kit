@@ -96,6 +96,23 @@ Same repo, new branch — not a new clone or a separate repo. The agent layer ca
 
 **Open follow-up:** confirm what the current artifact-completion/download UI actually looks like today (one combined completion screen for the whole Workbook bundle, or already per-artifact) before writing an implementation prompt for this pattern — needed for SCH-07 and will also apply when Baseline/RAID/Deck get their own dedicated generation-stage treatment.
 
+## ARCH-02: Per-artifact status/notes/download foundation
+
+**Investigation received (2026-12-31), real evidence:** Confirmed both UI surfaces in `src/review_ui/` (`generate.py`’s “Generate / Re-ingest” page and `app.py`’s “Fact Review” page) are all-or-nothing, single-bundle completion screens with zero per-artifact status, notes, or independent completion state — one `st.status(...)` progress widget, one combined results screen, one flat `st.download_button` loop from `collect_download_targets()`, one run-level `ReviewRun.state`/`escalation_notes`. An exception anywhere (`ScopeBaselineCritiqueError`, any `Exception`) discards the whole run result; no partial artifacts are persisted or shown.
+
+**Good news:** the backend generators are already cleanly separable — `StartupKitController.generate_from_baseline()` (`orchestrator.py:620-701`) calls each one independently (Startup Kit docx, Delivery Workbook/`wb_model`, PS Governance deck, Client Kickoff Deck, Scope Baseline doc). The monolithic behavior is purely in orchestration/storage/UI: no `try/except` isolation per artifact, one bulk `storage.put_generated_files()` call, one flat state-machine transition, and `ReviewRun` (`src/core/models.py:799-817`) has no per-artifact status map, notes map, or file-reference-by-artifact map.
+
+**Problem found that directly confirms the Deck-gating concern already logged (see Agent spec: Deck):** `orchestrator.py:679-680` silently calls `build_workbook_model()` whenever `slides`/`client_deck` is requested without `workbook` — meaning Deck is **not actually gated today** on a real, approved Schedule/Workbook artifact; it can silently build its own ad hoc one. This needs fixing as part of ARCH-02, not left as-is.
+
+**Scope for implementation (not yet sent as a prompt):**
+
+1. Add an optional per-artifact state structure on `ReviewRun` (e.g. `artifacts: Dict[str, ArtifactState]` keyed by `scope_baseline`/`schedule`/`raid_log`/`deck`, carrying status, notes, risk\_flag, files, updated\_at) — backwards-compatible with existing runs.
+2. Give the orchestrator independent result/error capture per artifact so one artifact’s failure/escalation doesn’t abort or discard the others.
+3. Fix the silent `wb_model` coupling at `orchestrator.py:679-680` so Deck explicitly consumes the persisted Schedule/Workbook artifact rather than silently building its own.
+4. Replace the flat download-button loops in both `generate.py` and `app.py` with a shared per-artifact card/row component (status badge, inline notes/risk/escalation, its own generate/retry + download buttons).
+
+**Sequencing decision needed:** build ARCH-02 (this foundation) as its own standalone, independently-verified change first — confirming existing behavior still works before anything is exposed differently — then build SCH-07’s actual LLM task-planning logic on top of it? This matches how every other change this session has been sequenced (small, independently verified steps), rather than combining foundation + feature into one implementation prompt.
+
 ## Agent spec: Resolver
 
 | ID | Requirement | Status | Test |
