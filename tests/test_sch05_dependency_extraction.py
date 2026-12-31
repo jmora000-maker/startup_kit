@@ -1,6 +1,7 @@
 """Unit tests for SCH-05: LLM-augmented Schedule dependency extraction with regex fallback."""
 
 import json
+import re
 from datetime import date
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -18,6 +19,7 @@ from src.generators.pmo_workbook.dependency_extraction import (
     ScheduleDependencyExtraction,
     validate_schedule_dependencies,
 )
+from src.generators.pmo_workbook.task_planning import DeliverableTaskPlan, PlannedTask
 from src.orchestrator import StartupKitController
 from src.review_ui.facts import build_fact_categories
 
@@ -45,12 +47,76 @@ def _ms_rows(wb):
     return {r.milestone_id: r for r in wb.schedule_rows if r.row_type == "Milestone"}
 
 
+def _make_mock_task_plan(prompt: str) -> DeliverableTaskPlan:
+    id_match = re.search(r"^- ID:\s*(.+)$", prompt, re.MULTILINE)
+    name_match = re.search(r"^- Name:\s*(.+)$", prompt, re.MULTILINE)
+    days_match = re.search(r"\((\d+)\s+working days available", prompt)
+    deliv_id = id_match.group(1).strip() if id_match else "DEL-01"
+    deliv_name = name_match.group(1).strip() if name_match else deliv_id
+    avail = max(1, int(days_match.group(1))) if days_match else 5
+    d1 = max(0.5, round(avail * 0.25, 1))
+    d2 = max(0.5, round(avail * 0.45, 1))
+    d3 = max(0.25, round(max(0.25, avail - d1 - d2), 1))
+    if d1 + d2 + d3 > avail:
+        each = round(avail / 3.0, 2)
+        d1, d2, d3 = each, each, round(avail - 2 * each, 2)
+    return DeliverableTaskPlan(
+        deliverable_id=deliv_id,
+        tasks=[
+            PlannedTask(
+                task_id="T1",
+                name=f"Confirm scope and requirements for {deliv_name}",
+                owner_role="Talent PM",
+                depends_on=[],
+                duration_p50_days=d1,
+                duration_p80_days=round(d1 * 1.2, 2),
+                rationale="Align inputs and acceptance expectations.",
+            ),
+            PlannedTask(
+                task_id="T2",
+                name=f"Execute core work for {deliv_name}",
+                owner_role="Delivery Team",
+                depends_on=["T1"],
+                duration_p50_days=d2,
+                duration_p80_days=round(d2 * 1.25, 2),
+                rationale="Primary deliverable execution.",
+            ),
+            PlannedTask(
+                task_id="T3",
+                name=f"Review and finalize {deliv_name}",
+                owner_role="Delivery Manager",
+                depends_on=["T2"],
+                duration_p50_days=d3,
+                duration_p80_days=round(d3 * 1.2, 2),
+                rationale="Verify quality and prepare handoff.",
+            ),
+        ],
+    )
+
+
+def _schema_calls(llm, schema):
+    return [
+        c for c in llm.generate_structured.call_args_list
+        if (len(c.args) >= 2 and c.args[1] is schema) or c.kwargs.get("schema") is schema
+    ]
+
+
 def _stub_llm(return_value=None, side_effect=None):
     client = MagicMock()
-    if side_effect is not None:
-        client.generate_structured.side_effect = side_effect
-    else:
-        client.generate_structured.return_value = return_value
+
+    def _dispatch(prompt, schema=None, *args, **kwargs):
+        if schema is DeliverableTaskPlan:
+            return _make_mock_task_plan(prompt)
+        if side_effect is not None:
+            if isinstance(side_effect, BaseException):
+                raise side_effect
+            return side_effect(prompt, schema, *args, **kwargs)
+        return return_value
+
+    client.last_provider_used = "mock"
+    client.last_provider_matches_default = True
+    client.last_provider_info = {"provider": "mock", "selection": "mock", "matches_default": True}
+    client.generate_structured.side_effect = _dispatch
     return client
 
 
@@ -302,7 +368,7 @@ def test_fallback_on_llm_exception_matches_regex(arc_baseline):
     llm = _stub_llm(side_effect=RuntimeError("simulated API outage"))
     wb_fallback = build_workbook_model(arc_baseline, start_date=START, llm_client=llm)
 
-    assert llm.generate_structured.call_count == 1
+    assert len(_schema_calls(llm, ScheduleDependencyExtraction)) == 1
     r_regex = _ms_rows(wb_regex)
     r_fb = _ms_rows(wb_fallback)
     assert list(r_regex.keys()) == list(r_fb.keys())
@@ -329,7 +395,7 @@ def test_ungrounded_llm_output_falls_back_to_regex(arc_baseline):
     wb = build_workbook_model(arc_baseline, start_date=START, llm_client=llm)
     rows = _ms_rows(wb)
 
-    assert llm.generate_structured.call_count == 1
+    assert len(_schema_calls(llm, ScheduleDependencyExtraction)) == 1
     assert rows["M1"].predecessor == ""
     assert rows["M2"].predecessor == "M1"
     assert rows["M3"].predecessor == "M2"
@@ -355,7 +421,8 @@ def test_orchestrator_threads_llm_client_to_workbook_model(arc_baseline, tmp_pat
         outputs=outputs,
         start_date=START,
     )
-    assert llm.generate_structured.call_count == 1
+    assert len(_schema_calls(llm, ScheduleDependencyExtraction)) == 1
+    assert len(_schema_calls(llm, DeliverableTaskPlan)) >= 1
 
 
 def test_fact_review_ui_render_passes_no_llm_client(arc_baseline):

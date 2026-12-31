@@ -63,7 +63,11 @@ def test_mock_baseline_uses_section_sow_references(tmp_path):
     mock_client = create_mock_llm_client()
 
     controller = StartupKitController(llm_client=mock_client)
-    res = controller.run(inputs_dir=MOCK_SOW_INPUTS_DIR, output_dir=tmp_path)
+    res = controller.run(
+        inputs_dir=MOCK_SOW_INPUTS_DIR,
+        output_dir=tmp_path,
+        start_date=date(2026, 9, 1),
+    )
 
     assert res.workbook is not None and res.workbook.file_path.exists()
     trace = res.workbook.traceability["SOW References"]
@@ -87,7 +91,11 @@ def test_mock_baseline_without_references_generates_synthetic(tmp_path):
                 a.sow_reference = None
 
     controller = StartupKitController(llm_client=mock_client)
-    res = controller.run(inputs_dir=MOCK_SOW_INPUTS_DIR, output_dir=tmp_path)
+    res = controller.run(
+        inputs_dir=MOCK_SOW_INPUTS_DIR,
+        output_dir=tmp_path,
+        start_date=date(2026, 9, 1),
+    )
 
     assert res.workbook is not None and res.workbook.file_path.exists()
 

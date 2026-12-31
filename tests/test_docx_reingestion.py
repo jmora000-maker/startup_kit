@@ -445,13 +445,16 @@ def test_recalculate_readiness_score_transitions(sample_baseline: StartupKitBase
 
 def test_orchestrator_run_reingest(sample_baseline: StartupKitBaseline, tmp_path: Path):
     """Verify StartupKitController.run_reingest parses, recalculates, backs up, and regenerates DOCX."""
+    from src.llm.mock_responses import create_mock_llm_client
+
     writer = DocxGenerator()
     original_docx = writer.write_docx(sample_baseline, tmp_path / "MyProject_Startup_Kit.docx")
 
     controller = StartupKitController(
         doc_writer=writer,
         aggregator=BaselineAggregator(),
-        docx_parser=StartupKitDocxParser()
+        docx_parser=StartupKitDocxParser(),
+        llm_client=create_mock_llm_client(),
     )
 
     # Execute re-ingestion with in-place overwrite and export_tools
@@ -485,6 +488,8 @@ def test_orchestrator_run_reingest(sample_baseline: StartupKitBaseline, tmp_path
 
 def test_cli_execution_mode_and_reingest_flag(sample_baseline: StartupKitBaseline, tmp_path: Path):
     """Test CLI behavior with --reingest-docx flag in non-interactive mode."""
+    from src.llm.mock_responses import create_mock_llm_client
+
     writer = DocxGenerator()
     test_docx = writer.write_docx(sample_baseline, tmp_path / "CLI_Project_Startup_Kit.docx")
 
@@ -496,37 +501,44 @@ def test_cli_execution_mode_and_reingest_flag(sample_baseline: StartupKitBaselin
         "--pmo-lead", "Lead Sarah",
         "--export-tools"
     ]
-    with patch("sys.argv", test_args):
-        ret = main.main()
-        assert ret == 0
+    with patch("src.orchestrator.build_llm_client", side_effect=lambda *a, **kw: create_mock_llm_client()):
+        with patch("sys.argv", test_args):
+            ret = main.main()
+            assert ret == 0
 
 
 def test_cli_interactive_execution_mode_prompt(sample_baseline: StartupKitBaseline, tmp_path: Path):
     """Test interactive execution mode prompt selecting Option 2."""
+    from src.llm.mock_responses import create_mock_llm_client
+
     writer = DocxGenerator()
     test_docx = writer.write_docx(sample_baseline, tmp_path / "Interactive_Startup_Kit.docx")
 
     # Mock user typing '2' for re-ingestion mode, entering docx path, and pressing Enter for roles
     user_inputs = ["2", str(test_docx), "Alice PMO", "", ""]
-    with patch("builtins.input", side_effect=user_inputs):
-        test_args = ["main.py"]
-        with patch("sys.argv", test_args):
-            ret = main.main()
-            assert ret == 0
+    with patch("src.orchestrator.build_llm_client", side_effect=lambda *a, **kw: create_mock_llm_client()):
+        with patch("builtins.input", side_effect=user_inputs):
+            test_args = ["main.py"]
+            with patch("sys.argv", test_args):
+                ret = main.main()
+                assert ret == 0
 
 
 def test_cli_interactive_execution_mode_option_2_empty_retry(sample_baseline: StartupKitBaseline, tmp_path: Path):
     """Test Option 2 reprompting on empty inputs until valid path is provided."""
+    from src.llm.mock_responses import create_mock_llm_client
+
     writer = DocxGenerator()
     test_docx = writer.write_docx(sample_baseline, tmp_path / "Interactive_Retry_Startup_Kit.docx")
 
     # User inputs: '2', empty string '', whitespace '   ', valid path, then roles
     user_inputs = ["2", "", "   ", str(test_docx), "Alice PMO", "", ""]
-    with patch("builtins.input", side_effect=user_inputs):
-        test_args = ["main.py"]
-        with patch("sys.argv", test_args):
-            ret = main.main()
-            assert ret == 0
+    with patch("src.orchestrator.build_llm_client", side_effect=lambda *a, **kw: create_mock_llm_client()):
+        with patch("builtins.input", side_effect=user_inputs):
+            test_args = ["main.py"]
+            with patch("sys.argv", test_args):
+                ret = main.main()
+                assert ret == 0
 
 
 def test_cli_interactive_execution_mode_option_2_exit():
@@ -1072,7 +1084,7 @@ def test_docx_reingestion_monotonic_multi_cycle_updates(populated_inputs_dir, tm
         pmo_lead="Sarah Connor",
         delivery_lead="[UNASSIGNED - TO BE CONFIRMED]",
         talent_pm="[UNASSIGNED - TO BE CONFIRMED]",
-        outputs=OutputSelection(kit=True)
+        outputs=OutputSelection(kit=True, workbook=False)
     )
     p0 = p0_res.kit_path
     b0 = ctrl.aggregator.recalculate_readiness(ctrl.docx_parser.parse_startup_kit_docx(p0))
@@ -1095,7 +1107,7 @@ def test_docx_reingestion_monotonic_multi_cycle_updates(populated_inputs_dir, tm
         pmo_lead="Sarah Connor",
         delivery_lead="Jane Doe",
         talent_pm="Alex Mercer",
-        outputs=OutputSelection(kit=True)
+        outputs=OutputSelection(kit=True, workbook=False)
     )
     p1 = p1_res.kit_path
     b1 = ctrl.aggregator.recalculate_readiness(ctrl.docx_parser.parse_startup_kit_docx(p1))
@@ -1122,7 +1134,7 @@ def test_docx_reingestion_monotonic_multi_cycle_updates(populated_inputs_dir, tm
         pmo_lead="Sarah Connor",
         delivery_lead="Jane Doe",
         talent_pm="Alex Mercer",
-        outputs=OutputSelection(kit=True)
+        outputs=OutputSelection(kit=True, workbook=False)
     )
     p2 = p2_res.kit_path
     b2 = ctrl.aggregator.recalculate_readiness(ctrl.docx_parser.parse_startup_kit_docx(p2))

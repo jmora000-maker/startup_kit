@@ -117,7 +117,12 @@ def test_controller_run_output_matrix(populated_inputs_dir, tmp_path):
 
     # Case A: Default (workbook only)
     out_dir_a = tmp_path / "out_a"
-    res_a = controller.run(inputs_dir=populated_inputs_dir, output_dir=out_dir_a, outputs=OutputSelection())
+    res_a = controller.run(
+        inputs_dir=populated_inputs_dir,
+        output_dir=out_dir_a,
+        outputs=OutputSelection(),
+        start_date=date(2026, 9, 1),
+    )
     assert res_a.kit_path is None
     assert res_a.checklist_path is None
     assert res_a.workbook is not None
@@ -145,7 +150,12 @@ def test_controller_run_output_matrix(populated_inputs_dir, tmp_path):
 
     # Case D: --all (all files without deprecated checklist)
     out_dir_d = tmp_path / "out_d"
-    res_d = controller.run(inputs_dir=populated_inputs_dir, output_dir=out_dir_d, outputs=OutputSelection.from_flags(all_=True, kit=False, checklist=False, export_tools=False))
+    res_d = controller.run(
+        inputs_dir=populated_inputs_dir,
+        output_dir=out_dir_d,
+        outputs=OutputSelection.from_flags(all_=True, kit=False, checklist=False, export_tools=False),
+        start_date=date(2026, 9, 1),
+    )
     assert res_d.kit_path is not None
     assert res_d.checklist_path is None
     assert res_d.workbook is not None

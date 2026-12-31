@@ -1,5 +1,6 @@
 """HTL-02 / HTL-29: tests for the review pipeline split point in StartupKitController.run()."""
 
+from datetime import date
 from pathlib import Path
 import pytest
 
@@ -85,6 +86,7 @@ def test_pause_for_review_false_generates_documents_and_creates_no_stored_run(po
         tier_override="Elevated",
         contract_type_override="Fixed Bid",
         outputs=OutputSelection(kit=True, checklist=True, workbook=True),
+        start_date=date(2026, 9, 1),
         pause_for_review=False,
     )
 

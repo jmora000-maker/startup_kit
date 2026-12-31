@@ -38,7 +38,8 @@ def test_startup_kit_controller_e2e(populated_inputs_dir, tmp_path):
         output_dir=output_dir,
         tier_override="Elevated",
         contract_type_override="Fixed Bid",
-        outputs=OutputSelection(kit=True, checklist=True, workbook=True)
+        outputs=OutputSelection(kit=True, checklist=True, workbook=True),
+        start_date=date(2026, 9, 1),
     )
 
     assert isinstance(result, RunResult)
@@ -78,6 +79,7 @@ def test_cli_main_execution_with_export_tools(populated_inputs_dir, tmp_path, mo
         "--output-dir", str(output_dir),
         "--tier", "Elevated",
         "--contract-type", "Fixed Bid",
+        "--start-date", "2026-09-01",
         "--all"
     ]
     monkeypatch.setattr(sys, "argv", test_args)
@@ -146,6 +148,7 @@ def test_on_progress_fires_expected_stage_sequence_for_run(populated_inputs_dir,
         inputs_dir=populated_inputs_dir,
         output_dir=output_dir,
         outputs=OutputSelection(kit=True, checklist=True, workbook=True, slides=True),
+        start_date=date(2026, 9, 1),
         on_progress=on_progress,
     )
 
@@ -182,7 +185,8 @@ def test_on_progress_fires_expected_stage_sequence_for_run_reingest(sample_basel
     controller = StartupKitController(
         doc_writer=writer,
         aggregator=BaselineAggregator(),
-        docx_parser=StartupKitDocxParser()
+        docx_parser=StartupKitDocxParser(),
+        llm_client=create_mock_llm_client(),
     )
 
     calls = []

@@ -1,6 +1,7 @@
 """Tests for orchestrator export options and --slides output selection (DECK-02, OUT-01, OUT-02)."""
 
 import logging
+from datetime import date
 from pathlib import Path
 import pytest
 
@@ -8,6 +9,7 @@ from src.core.models import OutputSelection, StartupKitBaseline
 from src.orchestrator import StartupKitController
 from src.generators.docx_generator import DocxGenerator
 from src.llm.client import MockLLMClient
+from src.llm.mock_responses import create_mock_llm_client
 from src.llm.validation import validate_and_repair_baseline
 import json
 
@@ -43,9 +45,19 @@ def test_orchestrator_run_with_slides(tmp_path, caplog):
         data = json.load(f)
     baseline = StartupKitBaseline.model_validate(data)
     validate_and_repair_baseline(baseline)
+    milestone_dates = [
+        date(2026, 3, 27),
+        date(2026, 5, 1),
+        date(2026, 6, 5),
+        date(2026, 7, 10),
+    ]
+    for m, ext_dt in zip(baseline.milestones, milestone_dates):
+        if m.external_date is None:
+            m.external_date = ext_dt
 
     controller = StartupKitController(
         doc_writer=DocxGenerator(),
+        llm_client=create_mock_llm_client(),
     )
 
     outputs = OutputSelection(kit=True, checklist=False, workbook=True, slides=True)
@@ -55,6 +67,7 @@ def test_orchestrator_run_with_slides(tmp_path, caplog):
             docx_path=DocxGenerator().write_kit_docx(baseline, tmp_path),
             output_dir=tmp_path / "out",
             outputs=outputs,
+            start_date=date(2026, 3, 2),
         )
 
     assert run_result.workbook is not None
