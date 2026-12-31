@@ -329,3 +329,315 @@ def test_controller_run_invokes_retry_hook_before_date_shift_and_threads_escalat
     for note in expected_notes:
         assert note in stored_run.escalation_notes
     assert stored_run.baseline["project_name"] == "Hook-Updated Project Name"
+
+
+def test_res08_run_generate_wires_resolver_automatically_with_live_client(
+    tmp_path,
+    monkeypatch,
+):
+    """End-to-end: _run_generate wires build_resolver_retry_hook automatically (no explicit retry_hook)."""
+    from src.review_ui import generate as gen_module
+
+    storage = LocalReviewStorage(base_dir=tmp_path / "review_queue")
+    monkeypatch.setattr("src.review_storage.get_review_storage", lambda: storage)
+
+    built_clients: List[ILLMClient] = []
+    mock_llm = create_mock_llm_client()
+    patch_calls: List[str] = []
+    orig_generate_structured = mock_llm.generate_structured
+
+    def _tracking_generate_structured(prompt: str, schema: Type[Any], system_prompt: Optional[str] = None):
+        if schema is _FieldPatch:
+            patch_calls.append(prompt)
+            return _FieldPatch(field_path="sow_awarded_date", value=None)
+        return orig_generate_structured(prompt=prompt, schema=schema, system_prompt=system_prompt)
+
+    mock_llm.generate_structured = _tracking_generate_structured
+
+    def _fake_build_app_llm_client(**kwargs):
+        built_clients.append(mock_llm)
+        return mock_llm
+
+    monkeypatch.setattr(gen_module, "build_app_llm_client", _fake_build_app_llm_client)
+
+    class _FakeUpload:
+        def __init__(self, name: str, data: bytes):
+            self.name = name
+            self._data = data
+
+        def getvalue(self) -> bytes:
+            return self._data
+
+    sow_bytes = (
+        b"Statement of Work for RES-08 Test Engagement. "
+        b"The fixed fee for all project deliverables is $19,650.00 upon formal acceptance. "
+        b"All work shall be performed according to the agreed project charter and schedule."
+    )
+    result = gen_module._run_generate(
+        uploaded_sow_files=[_FakeUpload("RES08_SOW.txt", sow_bytes)],
+        mock=True,
+        outputs=OutputSelection(kit=False, checklist=False, workbook=False, slides=False),
+        pause_for_review=True,
+    )
+
+    assert len(built_clients) == 1
+    assert result.paused is True
+    assert result.run_id is not None
+    # Resolver executed automatically through the live llm_client built by _run_generate.
+    assert len(patch_calls) >= config.max_extraction_retries
+    stored_run = storage.get_run(result.run_id)
+    assert stored_run.escalation_notes is not None
+    assert any(
+        f"still unresolved after {config.max_extraction_retries} extraction" in note
+        for note in stored_run.escalation_notes
+    )
+
+
+def test_res08_cli_mode1_wires_resolver_automatically_with_live_client(
+    tmp_path,
+    monkeypatch,
+):
+    """End-to-end: CLI Mode 1 (main.py) wires build_resolver_retry_hook automatically."""
+    import sys
+
+    import main as main_module
+
+    inputs_dir = tmp_path / "inputs"
+    inputs_dir.mkdir()
+    (inputs_dir / "RES08_SOW.txt").write_text(
+        "Statement of Work for RES-08 CLI Test Engagement. "
+        "The fixed fee for all project deliverables is $19,650.00 upon formal acceptance. "
+        "All work shall be performed according to the agreed project charter and schedule.",
+        encoding="utf-8",
+    )
+    output_dir = tmp_path / "output"
+
+    built_clients: List[ILLMClient] = []
+    mock_llm = create_mock_llm_client()
+    patch_calls: List[str] = []
+    orig_generate_structured = mock_llm.generate_structured
+
+    def _tracking_generate_structured(prompt: str, schema: Type[Any], system_prompt: Optional[str] = None):
+        if schema is _FieldPatch:
+            patch_calls.append(prompt)
+            return _FieldPatch(field_path="sow_awarded_date", value=None)
+        return orig_generate_structured(prompt=prompt, schema=schema, system_prompt=system_prompt)
+
+    mock_llm.generate_structured = _tracking_generate_structured
+
+    def _fake_build_llm_client(**kwargs):
+        built_clients.append(mock_llm)
+        return mock_llm
+
+    monkeypatch.setattr(main_module, "build_llm_client", _fake_build_llm_client)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "main.py",
+            "--inputs-dir",
+            str(inputs_dir),
+            "--output-dir",
+            str(output_dir),
+            "--mock",
+            "--non-interactive",
+            "--kit",
+        ],
+    )
+
+    exit_code = main_module.main()
+
+    assert exit_code == 0
+    assert len(built_clients) == 1
+    # Resolver executed automatically through the live llm_client built by main.py.
+    assert len(patch_calls) >= config.max_extraction_retries
+
+
+def test_res08_resolver_rejects_patch_introducing_ungrounded_fidelity_finding():
+    """Fix 2: Resolver rejects a patch that introduces a new ungrounded BAS-12 finding."""
+    from src.core.models import CommercialGuardrail
+    from src.llm.fidelity_audit import audit_extraction_fidelity
+
+    docs = [
+        ExtractedDocument(
+            file_path=Path("SOW.docx"),
+            file_name="SOW.docx",
+            file_type="docx",
+            text_content=(
+                "Statement of Work Section 3 Compensation. Award date: October 1, 2026. "
+                "The total fixed fee budget for this engagement is $19,650.00 payable upon milestone acceptance. "
+                "All invoices are due net 30 from receipt of approved invoice."
+            ),
+            metadata={"document_role": "sow"},
+        ),
+        ExtractedDocument(
+            file_path=Path("Deck.docx"),
+            file_name="Deck.docx",
+            file_type="docx",
+            text_content=(
+                "Executive Kickoff Presentation Slide 4 Budget Summary. "
+                "Estimated total project budget is $25,000 across the delivery period."
+            ),
+            metadata={"document_role": "supporting"},
+        ),
+    ]
+    baseline = StartupKitBaseline(
+        project_name="Fidelity Reject Test",
+        contract_type="Fixed Bid",
+        sow_awarded_date=date(2026, 10, 1),
+        award_date_source="stated",
+        governance_tier="Partnered",
+        commercial_guardrails=CommercialGuardrail(
+            budget_baseline="Total project budget is $25,000.",
+            escalation_threshold="Escalate if schedule variance exceeds agreed milestone baseline.",
+        ),
+    )
+    report = validate_and_repair_baseline(baseline)
+    fidelity_findings = audit_extraction_fidelity(baseline, docs)
+    assert any(
+        f.field_path == "commercial_guardrails.budget_baseline" and f.severity == "error"
+        for f in fidelity_findings
+    )
+    report.findings.extend(fidelity_findings)
+
+    # First attempt introduces an ungrounded "$99,999.00" (must be rejected even though
+    # ungrounded rank 2 < supporting_conflicts_sow rank 3); second attempt repeats "$99,999.00".
+    llm = _SequencePatchLLM(
+        [
+            _FieldPatch(
+                field_path="commercial_guardrails.budget_baseline",
+                value="Total project budget is $99,999.00.",
+            ),
+            _FieldPatch(
+                field_path="commercial_guardrails.budget_baseline",
+                value="Total project budget is $99,999.00.",
+            ),
+        ]
+    )
+
+    resolved_baseline, resolved_report, escalation_notes = resolve_extraction_findings(
+        baseline=baseline,
+        validation_report=report,
+        documents=docs,
+        llm_client=llm,
+        max_retries=2,
+    )
+
+    assert len(llm.calls) == 2
+    assert resolved_baseline.commercial_guardrails.budget_baseline == "Total project budget is $25,000."
+    assert any(
+        f.invariant_id == "BAS-12"
+        and f.field_path == "commercial_guardrails.budget_baseline"
+        and f.severity == "error"
+        for f in resolved_report.findings
+    )
+    assert escalation_notes is not None
+    assert any(
+        "BAS-12 (commercial_guardrails.budget_baseline)" in note
+        and "still unresolved after 2 extraction retries" in note
+        for note in escalation_notes
+    )
+
+
+def test_res08_resolver_rejects_clean_field_regression_and_preserves_other_bas12_findings():
+    """Fix 2: Unrelated BAS-12 findings don't block a good patch, while a new conflict on target rejects it."""
+    from src.core.models import CommercialGuardrail
+    from src.llm.fidelity_audit import audit_extraction_fidelity
+
+    docs = [
+        ExtractedDocument(
+            file_path=Path("SOW.docx"),
+            file_name="SOW.docx",
+            file_type="docx",
+            text_content=(
+                "Statement of Work Section 3 Compensation. Award date: October 1, 2026. "
+                "The total fixed fee budget for this engagement is $19,650.00 payable upon milestone acceptance. "
+                "Prepayment requirement is 50% upon signing. "
+                "All invoices are due net 30 from receipt of approved invoice."
+            ),
+            metadata={"document_role": "sow"},
+        ),
+        ExtractedDocument(
+            file_path=Path("Deck.docx"),
+            file_name="Deck.docx",
+            file_type="docx",
+            text_content=(
+                "Executive Kickoff Presentation Slide 4 Budget Summary. "
+                "Estimated total project budget is $25,000 across the delivery period. "
+                "Escalation threshold is 80% of budget consumed."
+            ),
+            metadata={"document_role": "supporting"},
+        ),
+    ]
+    baseline = StartupKitBaseline(
+        project_name="Fidelity Scope Test",
+        contract_type="Time and Materials",
+        sow_awarded_date=date(2026, 10, 1),
+        award_date_source="stated",
+        governance_tier="Partnered",
+        commercial_guardrails=CommercialGuardrail(
+            budget_baseline="Total project budget is $25,000.",
+            escalation_threshold="Escalate if variance exceeds agreed threshold.",
+        ),
+    )
+    report = validate_and_repair_baseline(baseline)
+    report.findings.extend(audit_extraction_fidelity(baseline, docs))
+    # Add a synthetic retryable warning on escalation_threshold (currently clean on BAS-12).
+    report.findings.append(
+        ValidationFinding(
+            invariant_id="TEST-01",
+            severity="warning",
+            field_path="commercial_guardrails.escalation_threshold",
+            message="Trigger retry on clean field.",
+        )
+    )
+
+    llm = _SequencePatchLLM(
+        [
+            # Exhaust budget_baseline retries with unchanged conflicting value
+            _FieldPatch(
+                field_path="commercial_guardrails.budget_baseline",
+                value="Total project budget is $25,000.",
+            ),
+            _FieldPatch(
+                field_path="commercial_guardrails.budget_baseline",
+                value="Total project budget is $25,000.",
+            ),
+            # On escalation_threshold, introduce a supporting-doc conflict (80% vs SOW 50%) -> rejected!
+            _FieldPatch(
+                field_path="commercial_guardrails.escalation_threshold",
+                value="Escalate at 80% of budget consumed.",
+            ),
+            # Second attempt uses SOW-grounded value (50%) -> accepted even though budget_baseline still has BAS-12 error!
+            _FieldPatch(
+                field_path="commercial_guardrails.escalation_threshold",
+                value="Escalate at 50% prepayment milestone review.",
+            ),
+        ]
+    )
+
+    resolved_baseline, resolved_report, escalation_notes = resolve_extraction_findings(
+        baseline=baseline,
+        validation_report=report,
+        documents=docs,
+        llm_client=llm,
+        max_retries=2,
+    )
+
+    assert len(llm.calls) == 4
+    assert resolved_baseline.commercial_guardrails.budget_baseline == "Total project budget is $25,000."
+    assert (
+        resolved_baseline.commercial_guardrails.escalation_threshold
+        == "Escalate at 50% prepayment milestone review."
+    )
+    # Unrelated BAS-12 error on budget_baseline is preserved.
+    assert any(
+        f.invariant_id == "BAS-12"
+        and f.field_path == "commercial_guardrails.budget_baseline"
+        and f.severity == "error"
+        for f in resolved_report.findings
+    )
+    # TEST-01 on escalation_threshold cleared cleanly.
+    assert not any(f.invariant_id == "TEST-01" for f in resolved_report.findings)
+    assert escalation_notes is not None
+    assert any("BAS-12 (commercial_guardrails.budget_baseline)" in note for note in escalation_notes)

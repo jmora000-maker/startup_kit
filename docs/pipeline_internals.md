@@ -294,14 +294,19 @@ LLM to re-extract one field, applies the patch to a `deepcopy`, re-runs
    `_format_escalation_notes(...)` (`resolver.py:349-356`) as:
    `"{invariant_id} ({field_path}): still unresolved after {N} extraction retry/retries. {message}"`.
 
-### Current wiring caveats
+### Production wiring (RES-08)
 
-- `resolve_extraction_findings` is **not** called automatically by `StartupKitController.run()`.
-  It is invoked only when a caller explicitly supplies `retry_hook` (`src/orchestrator.py:355,
-  554-561`). As of this writing, `src/review_ui/generate.py:460-472` does **not** pass
-  `retry_hook`.
-- Re-validation inside Resolver (`src/agentic/resolver.py:319-322`) calls only
-  `validate_and_repair_baseline`, **not** `audit_extraction_fidelity` (BAS-12). If a caller wires
-  Resolver in via `retry_hook` after BAS-12 has appended findings to `validation_report.findings`
-  (`src/orchestrator.py:545-550`), BAS-12 findings will not be re-checked during candidate
-  re-validation.
+- Both production `StartupKitController.run()` call sites pass
+  `retry_hook=build_resolver_retry_hook(max_retries=config.max_extraction_retries)`, reusing the
+  caller's live `llm_client` (no second client is constructed):
+  - Review UI generation: `src/review_ui/generate.py:461-474` (`_run_generate`).
+  - CLI Mode 1 (Initial Generation): `main.py:513-524`.
+- `retry_hook` remains optional (`default=None`) on `StartupKitController.run()`
+  (`src/orchestrator.py:355`), so callers and tests that omit it keep their existing behavior.
+- Re-validation inside `resolve_extraction_findings()` (`src/agentic/resolver.py:379-441`) runs
+  both `validate_and_repair_baseline` and a field-scoped BAS-12 `audit_extraction_fidelity(...,
+  field_paths={target_path})` check before and after applying each candidate patch. Patches are
+  rejected (leaving `current_baseline`/`current_report` unchanged) if the patched field's fidelity
+  tier worsens (`grounded_primary` < `grounded_supporting` < `ungrounded` <
+  `grounded_supporting_but_conflicts_with_sow`) or introduces a new error/warning fidelity finding.
+  Unrelated BAS-12 findings on other fields are preserved in `candidate_report.findings`.
