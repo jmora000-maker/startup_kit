@@ -125,6 +125,16 @@ Same repo, new branch — not a new clone or a separate repo. The agent layer ca
 
 ## CFG-01: Default LLM provider must reliably resolve to Anthropic, and never silently to OpenAI
 
+**Update (2026-12-31): second instance found, client.py fix alone is not sufficient.** The `client.py` fix (validated `config.default_provider`, visible `_record_provider_used()` markers) was independently verified via real `git diff` and is correct as far as it goes — but a second, untouched instance of the exact same silent-mapping bug exists at the call-site level, upstream of `LangChainLLMClient` entirely:
+
+```python
+provider_normalized = (
+    "openai" if provider and provider.lower() in ("openai", "open-ai", "gpt", "chatgpt") else "anthropic"
+)
+```
+
+Any string that isn’t one of those four exact OpenAI spellings — including a typo like `"anthropi"`, `None`, or any other garbage value — silently falls through to `"anthropic"` with no validation and no log line. This is the same failure class CFG-01 was opened to close, just at a different layer (the CLI/call-site provider-string normalization, not the client’s own default resolution), and it was not touched by the `client.py` change. CFG-01 is **not yet Done** pending this fix.
+
 **Status: Pending.** Found during SCH-07’s live verification (2026-12-31): the first “live” verification run used `LangChainLLMClient(primary_provider='openai')` as an explicit test-harness override, introduced by mistake — Junie checked `$env:ANTHROPIC_API_KEY` directly in the raw PowerShell shell *before* `src/config.py` loaded `.env`, saw it empty there, wrongly concluded the Anthropic key wasn’t available, and passed the OpenAI override to work around that false assumption. The override was silent: nothing in the verification report itself flagged that the “live” result wasn’t actually exercising the provider production uses. It was only caught because the user asked “why OpenAI?” after the fact.
 
 Confirmed on investigation: Anthropic **is** the real default (`LangChainLLMClient()` with no arguments resolves to `primary_provider='anthropic'`, `model_name='claude-sonnet-5-5'`, OpenAI only as `openai_model_name` fallback) and Anthropic’s API is healthy (every re-verified call returned `HTTP 200` from `api.anthropic.com`, `fallback_domains=[]`). So there was no actual production issue — but two real gaps surfaced:
