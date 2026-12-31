@@ -204,6 +204,8 @@ Could not verify independently whether `2026-12-28` appears in the other two sou
 
 **Fix scope decision needed before an implementation prompt:** (A) the real root-cause fix is in `MILESTONES_PROMPT`/extraction — per MDL-01, a SOW with no discrete milestone dates should extract **zero** milestones, not one; (B) and (C) are defense-in-depth guards (a floor on the buffer computation; a `deliv_finish >= deliv_start` validation at assignment) that should probably be added regardless, since bad data could reach these points via other paths too. Open question to user: fix all three, or scope to (A) only and treat (B)/(C) as a separate hardening item?
 
+**Decided (2026-12-31):** fix all three. (A) root-cause fix in the extraction prompt; (B) a floor on the buffer-date computation; (C) a sanity check in `builder.py` before `deliv_finish` is assigned. Implementation prompt sent to Junie.
+
 ## Agent spec: Resolver
 
 | ID | Requirement | Status | Test |
