@@ -123,6 +123,22 @@ Same repo, new branch — not a new clone or a separate repo. The agent layer ca
 
 **Live end-to-end confirmation** on `arc_genomics` with `LocalReviewStorage`: (a) forcing `RuntimeError("FORCED_SCOPE_BASELINE_FAILURE")` in `export_scope_baseline` marked `scope_baseline` failed while `schedule` (54,244 bytes) and `deck` (2,775,761 + 42,504-byte manifest) completed and downloaded cleanly — confirms generation failures no longer take down the whole run; (b) requesting `slides=True, client_deck=True` with `workbook=False` marked `schedule` skipped and `deck` blocked, writing no deck files — confirms the Deck-gating bug is fixed, not just described as fixed.
 
+## CFG-01: Default LLM provider must reliably resolve to Anthropic, and never silently to OpenAI
+
+**Status: Pending.** Found during SCH-07’s live verification (2026-12-31): the first “live” verification run used `LangChainLLMClient(primary_provider='openai')` as an explicit test-harness override, introduced by mistake — Junie checked `$env:ANTHROPIC_API_KEY` directly in the raw PowerShell shell *before* `src/config.py` loaded `.env`, saw it empty there, wrongly concluded the Anthropic key wasn’t available, and passed the OpenAI override to work around that false assumption. The override was silent: nothing in the verification report itself flagged that the “live” result wasn’t actually exercising the provider production uses. It was only caught because the user asked “why OpenAI?” after the fact.
+
+Confirmed on investigation: Anthropic **is** the real default (`LangChainLLMClient()` with no arguments resolves to `primary_provider='anthropic'`, `model_name='claude-sonnet-5-5'`, OpenAI only as `openai_model_name` fallback) and Anthropic’s API is healthy (every re-verified call returned `HTTP 200` from `api.anthropic.com`, `fallback_domains=[]`). So there was no actual production issue — but two real gaps surfaced:
+
+1. **`.env` typo:** `LLM_PROVIDER` is currently `'anthropi'` (missing the trailing `c`), so `config.default_provider == 'anthropi'`. This doesn’t affect behavior today because `LangChainLLMClient.__init__()` (`src/llm/client.py:203-214`) doesn’t actually consult `config.default_provider` at all — it has its own independent default-resolution logic. That’s the deeper problem: **the provider default lives in two places that can silently disagree** (`AppConfig.default_provider` from `LLM_PROVIDER`, and `LangChainLLMClient`’s own internal fallback-to-anthropic-if-both-keys-present logic), and nothing asserts they agree.
+2. **No safeguard against an unflagged provider override in verification.** A verification run that doesn’t use the resolved default provider should be impossible to mistake for a “live” production-path confirmation — it should be visible in the result itself, not something that has to be asked about after the fact.
+
+**Scope (investigation-first — design isn’t fully settled yet):**
+
+- Fix the `.env` typo (`'anthropi'` → `'anthropic'`).
+- Make `LangChainLLMClient.__init__()` actually consult `config.default_provider` as its source of truth for the default (rather than its own separate both-keys-present-defaults-to-anthropic logic), so there is exactly one place the default is decided, and fix `.env`/config so that place reliably resolves to `'anthropic'`.
+- Add a visible marker (returned value, log line, or field on the result) stating which provider a given LLM call actually used — including whether it matches the real configured default or is an explicit override — so a verification run can’t be silently non-representative of production again.
+- Investigate whether any other call site already assumes `config.default_provider` works today (i.e., may have been silently broken by the typo) and report back before changing anything.
+
 ## Agent spec: Resolver
 
 | ID | Requirement | Status | Test |
