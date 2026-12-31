@@ -192,6 +192,8 @@ Confirmed on investigation: Anthropic **is** the real default (`LangChainLLMClie
 
 **Implication if confirmed:** correct behavior for a SOW with no explicit interim milestones is exactly **one** real milestone — the stated Estimated Completion Date — and every deliverable under it should be evaluated against that single milestone’s date, not an invented interim one. This needs investigation across the extraction/baseline-synthesis pipeline (Fact Review’s Milestones extraction, and `builder.py`’s milestone/deliverable wiring into SCH-07), not just Schedule’s date math — if milestones are being fabricated, SCH-07’s CPM window-fit logic is working correctly against a bad input, not failing on its own account.
 
+**Refined by user (2026-12-31):** milestones are **optional** in a contract; deliverables are **mandatory**. If milestones are stated, it’s because the contract defines interim dates/phases that specific deliverables are due by. If no milestones are stated, there are no milestones at all — not one implied/synthetic milestone — and every deliverable is simply due by the schedule’s end date directly. This refines the “Implication” paragraph above: the correct model isn’t “treat the Estimated Completion Date as a single fabricated milestone” — it’s that deliverables bind either (a) to an explicit stated milestone’s date, when the contract defines one, or (b) directly to the schedule end date, when it doesn’t, with **no milestone object synthesized in case (b)**. For this SOW (no stated milestones): all deliverables, including DEL-18, are due by the Estimated Completion Date (January 15, 2027) directly — there should be no “M1” at all.
+
 ## Agent spec: Resolver
 
 | ID | Requirement | Status | Test |
