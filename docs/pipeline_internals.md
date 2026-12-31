@@ -10,7 +10,7 @@ All citations reflect the current source tree (no code was modified to produce t
 
 ## Pipeline Flow Overview
 
-Inside `StartupKitController.run()` (`src/orchestrator.py:338-614`), data flows sequentially
+Inside `StartupKitController.run()` (`src/orchestrator.py:338-618`), data flows sequentially
 through these stages:
 
 ```text
@@ -20,10 +20,10 @@ through these stages:
 4. Leadership & governance overrides                   [orchestrator.py:492-515]
 5. BaselineAggregator.aggregate(...)                   [orchestrator.py:519-536]
 6. validate_and_repair_baseline(...)                   [orchestrator.py:541]
-7. BAS-12 extraction-fidelity audit                    [orchestrator.py:544-550]
-8. Optional Resolver retry_hook (RES-01/RES-02)        [orchestrator.py:553-564]
-9. Optional start_date shift (HTL-104)                 [orchestrator.py:567-569]
-10. pause_for_review -> review_queue OR generate docs  [orchestrator.py:572-614]
+7. BAS-12 extraction-fidelity audit                    [orchestrator.py:543-548]
+8. Optional Resolver retry_hook + escalation_notes     [orchestrator.py:550-568]
+9. Optional start_date shift (HTL-104)                 [orchestrator.py:570-573]
+10. pause_for_review -> review_queue OR generate docs  [orchestrator.py:575-618]
 ```
 
 ---
@@ -207,7 +207,7 @@ field.
 Entry point: `validate_and_repair_baseline(baseline, date_conflict_warning=None)` at
 `src/llm/validation.py:878-928`. Called from `src/orchestrator.py:541` (and as a fallback in
 `src/review_ui/facts.py:119` if a reviewed baseline has `validation_report is None`, plus inside
-Resolver re-validation at `src/agentic/resolver.py:319`).
+Resolver re-validation at `src/agentic/resolver.py:416`).
 
 Steps run in exact order:
 
@@ -260,10 +260,10 @@ LLM to re-extract one field, applies the patch to a `deepcopy`, re-runs
     aligned `SCOPE_DECOMPOSITION_PROMPT` to 1:1 leaf bullet-level extraction and excluded
     non-Work-Output `ACT-*`/`Activity` entries from `validate_deliverable_work_output_count` so
     `INV-39` fires only on genuine consolidation/missing-deliverable mismatches). In
-    `_format_escalation_notes()` (`resolver.py:208-228`), these are formatted as:
+    `_format_escalation_notes()` (`resolver.py:275-295`), these are formatted as:
     `"{invariant_id}: escalated without retry (not a single-field target). {message}"`.
 
-### How Resolver attempts a fix (`resolve_extraction_findings`, `resolver.py:231-357`)
+### How Resolver attempts a fix (`resolve_extraction_findings`, `resolver.py:298-510`)
 
 1. **Retry budget:** `retries_limit = max(0, config.max_extraction_retries if max_retries is None
    else max_retries)` (`resolver.py:249-252`). `AppConfig.max_extraction_retries` defaults to `2`
@@ -273,7 +273,7 @@ LLM to re-extract one field, applies the patch to a `deepcopy`, re-runs
    `current_report.findings` (`resolver.py:264-269`).
 3. **Narrow single-field LLM re-extraction:** Reads the current field value (`_get_field_value`,
    `resolver.py:76-84`; if unreadable, logs a warning and breaks out without retrying,
-   `lines 274-283`), builds a targeted prompt with `_build_targeted_prompt(...)`
+   `resolver.py:349-358`), builds a targeted prompt with `_build_targeted_prompt(...)`
    (`resolver.py:179-205`) containing the invariant ID, `field_path`, item ID, expected/found
    values, issue message, current serialized value, and the formatted source documents, and calls:
    `llm_client.generate_structured(prompt=prompt, schema=_FieldPatch,
@@ -281,8 +281,8 @@ LLM to re-extract one field, applies the patch to a `deepcopy`, re-runs
    `_FieldPatch` (`resolver.py:35-39`) accepts only `field_path: str` and
    `value: Optional[Union[str, int, float, bool, List[str]]]`.
 4. **Guards before accepting a patch:**
-   - Any LLM exception or mismatched `patch.field_path != target_path` is logged and retried on
-     the next attempt (`resolver.py:292-311`).
+   - Any LLM exception (`resolver.py:367-376`) or mismatched `patch.field_path != target_path`
+     (`resolver.py:378-386`) is logged at `WARNING` and retried on the next attempt.
    - `_apply_allowlisted_patch(...)` (`resolver.py:161-176`) applies the value to a `copy.deepcopy`
      of `current_baseline` (coercing ISO strings for `date`/`Optional[date]` fields via
      `_coerce_date_if_needed`, `resolver.py:87-100`) and calls
@@ -292,10 +292,29 @@ LLM to re-extract one field, applies the patch to a `deepcopy`, re-runs
    date_conflict_warning=date_conflict_warning)` (`resolver.py:319-322`). The candidate replaces
    `current_baseline` and `current_report` **only if** the finding key is no longer present with
    `severity in ("error", "warning")` (`resolver.py:324-339`).
-6. **Exhaustion / escalation:** If all attempts fail, `current_baseline` is left unchanged for
-   that field (`resolver.py:341-347`). All remaining `error`/`warning` findings are formatted via
-   `_format_escalation_notes(...)` (`resolver.py:349-356`) as:
+6. **Exhaustion, auto-clear notes, and escalation (RES-02 / RES-10):** If all attempts fail,
+   `current_baseline` is left unchanged for that field (`resolver.py:493-499`). Remaining
+   `error`/`warning` findings are formatted once via `_format_escalation_notes(...)`
+   (`resolver.py:501-506`) as:
    `"{invariant_id} ({field_path}): still unresolved after {N} extraction retry/retries. {message}"`.
+   In addition, when an `ACCEPTED` `BAS-12` patch clears a non-`None`
+   `raid_items[i].due_date` to `None` (`_RAID_DUE_DATE_PATH_RE`, `resolver.py:34, 469-479`),
+   Resolver appends a distinct informational note to `escalation_notes` (`resolver.py:507-508`):
+   `"INFO (auto-cleared): BAS-12 ({target_path}) — Resolver removed ungrounded due date '{current_value}' (no matching date in source documents). Confirm no due date should apply, or enter one in Fact Review."`
+   Replacing an ungrounded RAID due date with a real grounded SOW date emits no `INFO` note.
+
+### Resolver lifecycle logging (RES-09)
+
+All Resolver lifecycle events in `resolve_extraction_findings()` emit at `WARNING` level (so
+they are visible under Python's default root log level and in Cloud Run):
+
+- Retry-eligible findings selected (`resolver.py:326-332`).
+- `_FieldPatch` generated with `current_value -> patch.value` (`resolver.py:388-396`).
+- Candidate patch rejected due to a `BAS-12` fidelity regression (`resolver.py:435-445`).
+- Candidate patch `ACCEPTED` and finding cleared (`resolver.py:462-468`).
+- Candidate patch `REJECTED` because the finding remained flagged after re-validation
+  (`resolver.py:485-491`).
+- Retries exhausted; field left unchanged for Fact Review (`resolver.py:494-499`).
 
 ### Production wiring (RES-08)
 
@@ -306,10 +325,15 @@ LLM to re-extract one field, applies the patch to a `deepcopy`, re-runs
   - CLI Mode 1 (Initial Generation): `main.py:513-524`.
 - `retry_hook` remains optional (`default=None`) on `StartupKitController.run()`
   (`src/orchestrator.py:355`), so callers and tests that omit it keep their existing behavior.
-- Re-validation inside `resolve_extraction_findings()` (`src/agentic/resolver.py:379-441`) runs
+- Re-validation inside `resolve_extraction_findings()` (`src/agentic/resolver.py:398-455`) runs
   both `validate_and_repair_baseline` and a field-scoped BAS-12 `audit_extraction_fidelity(...,
   field_paths={target_path})` check before and after applying each candidate patch. Patches are
   rejected (leaving `current_baseline`/`current_report` unchanged) if the patched field's fidelity
   tier worsens (`grounded_primary` < `grounded_supporting` < `ungrounded` <
   `grounded_supporting_but_conflicts_with_sow`) or introduces a new error/warning fidelity finding.
   Unrelated BAS-12 findings on other fields are preserved in `candidate_report.findings`.
+- Post-retry-only `escalation_notes` (`src/orchestrator.py:550-568`, RES-10): pre-retry `BAS-12`
+  findings are **not** pre-formatted or unconditionally appended when `retry_hook` runs —
+  `resolve_extraction_findings()` already emits every remaining `error`/`warning` finding once
+  (plus any `INFO (auto-cleared)` RAID due-date notes). Only when `retry_hook is None` does
+  `orchestrator.py` call `format_fidelity_escalation_notes()` for open `BAS-12` findings.
