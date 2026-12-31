@@ -113,6 +113,8 @@ Same repo, new branch — not a new clone or a separate repo. The agent layer ca
 
 **Sequencing decision needed:** build ARCH-02 (this foundation) as its own standalone, independently-verified change first — confirming existing behavior still works before anything is exposed differently — then build SCH-07’s actual LLM task-planning logic on top of it? This matches how every other change this session has been sequenced (small, independently verified steps), rather than combining foundation + feature into one implementation prompt.
 
+**Decided (2026-12-31):** yes, ARCH-02 builds and is independently verified first. SCH-07’s actual LLM task-planning logic is held until ARCH-02 ships and is confirmed working (existing bundle behavior unchanged, new per-artifact structure in place) — same sequencing discipline as every other change this session. Implementation prompt follows below.
+
 ## Agent spec: Resolver
 
 | ID | Requirement | Status | Test |
