@@ -641,3 +641,80 @@ def test_res08_resolver_rejects_clean_field_regression_and_preserves_other_bas12
     assert not any(f.invariant_id == "TEST-01" for f in resolved_report.findings)
     assert escalation_notes is not None
     assert any("BAS-12 (commercial_guardrails.budget_baseline)" in note for note in escalation_notes)
+
+
+def test_res09_raid_items_due_date_retry_and_warning_logs(caplog):
+    """RES-09: array-index raid_items[7].due_date is retry-eligible and emits WARNING lifecycle logs."""
+    import logging
+
+    from src.core.models import RiskAssumption
+    from src.llm.fidelity_audit import audit_extraction_fidelity
+
+    docs = [
+        ExtractedDocument(
+            file_path=Path("SOW.docx"),
+            file_name="SOW.docx",
+            file_type="docx",
+            text_content=(
+                "Statement of Work for Product Discovery Phase. "
+                "The engagement begins on October 1, 2026 and runs through December 15, 2026. "
+                "All final discovery deliverables are due on December 15, 2026 upon formal review."
+            ),
+            metadata={"document_role": "sow"},
+        ),
+    ]
+    raid_items = [
+        RiskAssumption(id=f"R-{i + 1}", description=f"Risk item {i + 1}")
+        for i in range(7)
+    ]
+    raid_items.append(
+        RiskAssumption(id="R-8", description="Final discovery risk", due_date=date(2027, 2, 22))
+    )
+    baseline = StartupKitBaseline(
+        project_name="InnFACT RES-09 Test",
+        contract_type="Time and Materials",
+        sow_awarded_date=date(2026, 10, 1),
+        award_date_source="stated",
+        governance_tier="Partnered",
+        raid_items=raid_items,
+    )
+    report = validate_and_repair_baseline(baseline)
+    fidelity_findings = audit_extraction_fidelity(baseline, docs)
+    assert any(
+        f.invariant_id == "BAS-12"
+        and f.field_path == "raid_items[7].due_date"
+        and f.severity == "warning"
+        for f in fidelity_findings
+    )
+    report.findings.extend(fidelity_findings)
+
+    llm = _SequencePatchLLM(
+        [
+            # Attempt 1: still returns an ungrounded date -> REJECTED
+            _FieldPatch(field_path="raid_items[7].due_date", value="2027-03-01"),
+            # Attempt 2: returns the grounded SOW date -> ACCEPTED
+            _FieldPatch(field_path="raid_items[7].due_date", value="2026-12-15"),
+        ]
+    )
+
+    with caplog.at_level(logging.WARNING, logger="src.agentic.resolver"):
+        resolved_baseline, resolved_report, _ = resolve_extraction_findings(
+            baseline=baseline,
+            validation_report=report,
+            documents=docs,
+            llm_client=llm,
+            max_retries=2,
+        )
+
+    assert len(llm.calls) == 2
+    assert resolved_baseline.raid_items[7].due_date == date(2026, 12, 15)
+    assert not any(
+        f.invariant_id == "BAS-12" and f.field_path == "raid_items[7].due_date"
+        for f in resolved_report.findings
+    )
+
+    messages = [rec.getMessage() for rec in caplog.records]
+    assert any("Resolver selected 1 retry-eligible finding(s)" in m and "raid_items[7].due_date" in m for m in messages)
+    assert any("generated _FieldPatch for BAS-12 (raid_items[7].due_date)" in m and "2027-03-01" in m for m in messages)
+    assert any("rejected due to BAS-12 fidelity regression" in m for m in messages)
+    assert any("ACCEPTED for BAS-12 (raid_items[7].due_date)" in m for m in messages)

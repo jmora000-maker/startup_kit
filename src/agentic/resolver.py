@@ -321,6 +321,13 @@ def resolve_extraction_findings(
     attempts_by_key: Dict[Tuple[str, Optional[str], Optional[str]], int] = {}
 
     retryable_findings = _select_retryable_findings(current_report)
+    if retryable_findings:
+        logger.warning(
+            "Resolver selected %d retry-eligible finding(s): %s (max_retries=%d).",
+            len(retryable_findings),
+            [f"{f.invariant_id}:{f.field_path}" for f in retryable_findings],
+            retries_limit,
+        )
     for finding in retryable_findings:
         target_path = finding.field_path
         assert target_path is not None
@@ -375,6 +382,16 @@ def resolve_extraction_findings(
                     target_path,
                 )
                 continue
+
+            logger.warning(
+                "Resolver retry %d/%d generated _FieldPatch for %s (%s): %r -> %r.",
+                attempt,
+                retries_limit,
+                finding.invariant_id,
+                target_path,
+                current_value,
+                patch.value,
+            )
 
             before_fidelity = audit_extraction_fidelity(
                 current_baseline,
@@ -440,20 +457,28 @@ def resolve_extraction_findings(
                 for f in candidate_report.findings
             )
             if not target_still_flagged:
-                logger.info(
-                    "Resolver cleared %s (%s) on attempt %d/%d.",
-                    finding.invariant_id,
-                    target_path,
+                logger.warning(
+                    "Resolver retry %d/%d ACCEPTED for %s (%s); finding cleared.",
                     attempt,
                     retries_limit,
+                    finding.invariant_id,
+                    target_path,
                 )
                 current_baseline = candidate
                 current_report = candidate_report
                 resolved = True
                 break
+            else:
+                logger.warning(
+                    "Resolver retry %d/%d REJECTED for %s (%s); finding still flagged after re-validation.",
+                    attempt,
+                    retries_limit,
+                    finding.invariant_id,
+                    target_path,
+                )
 
         if not resolved:
-            logger.info(
+            logger.warning(
                 "Resolver exhausted retries (%d) for %s (%s); leaving field unchanged for Fact Review.",
                 retries_limit,
                 finding.invariant_id,
