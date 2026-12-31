@@ -764,3 +764,36 @@ def test_bas10_no_unsourced_boilerplate_across_variants(variant: str):
         assert forbidden.lower() not in combined.lower(), (
             f"Found stripped unsourced boilerplate {forbidden!r} in {variant} Scope Baseline"
         )
+
+
+@pytest.mark.parametrize("variant", ["Fixed Bid", "Time and Materials", "Programmatic"])
+def test_bas10_table3_nte_row_no_percentage_literal(variant: str):
+    """BAS-10 follow-up: Table 3 'Effort Burn & NTE Ceilings' emits no numeric percentage literal with default/empty guardrails."""
+    import re
+    from src.generators.scope_baseline.templates import build_table3_decision_rules_rows
+    from src.llm.prompts import COMMERCIAL_GUARDRAILS_PROMPT
+
+    pct_pattern = re.compile(r"\d+(?:\s*[-–]\s*\d+)?\s*%")
+
+    for raw in ("", "   ", "[CONFIRMATION REQUIRED]", None):
+        baseline = _create_sample_baseline(variant)
+        if raw is None:
+            baseline.commercial_guardrails = CommercialGuardrail()
+        else:
+            baseline.commercial_guardrails = CommercialGuardrail(escalation_threshold=raw)
+
+        t3_map = {r.control_dimension: r for r in build_table3_decision_rules_rows(baseline, variant)}
+        nte_row = t3_map.get("Effort Burn & NTE Ceilings")
+        if nte_row is None:
+            continue
+        row_text = " ".join([
+            nte_row.control_dimension,
+            nte_row.governing_rule,
+            nte_row.boundary_violation_trigger,
+            nte_row.commercial_control_route,
+        ])
+        assert not pct_pattern.search(row_text), (
+            f"Unexpected percentage literal in {variant} Table 3 NTE row: {row_text!r}"
+        )
+
+    assert "do not invent numeric percentage thresholds" in COMMERCIAL_GUARDRAILS_PROMPT.lower()

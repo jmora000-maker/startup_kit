@@ -293,6 +293,7 @@ COMMERCIAL_GUARDRAILS_PROMPT = """Analyze the project commercial model and extra
 CONSTRAINTS:
 1. Provide concise, direct 1-2 sentence summaries for each commercial guardrail field.
 2. Do NOT mention or reference the SOW, contracts, or source documents.
+3. Do NOT invent numeric percentage thresholds (e.g., 80%, 80-90%, 90%, >10%) or day-count thresholds in `escalation_threshold`, `change_control_trigger`, or any other field unless that exact threshold is explicitly stated in the source documents. If no numeric escalation threshold is stated, use non-numeric wording referencing the actual stated cap or end date (e.g., "Escalate as cumulative burn approaches the $21,000 NTE cap before completion").
 
 Extract:
 - contract_type_implication: Commercial rules based on Time and Materials, Fixed Bid, or Programmatic (capacity-based flat weekly retainer)
