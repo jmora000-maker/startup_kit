@@ -919,10 +919,50 @@ def build_workbook_model(
     # 4. Map deliverables to milestones & work packages to deliverables (v3 A2, v4 A14, MAP-03)
     sow_catalogue = getattr(baseline, "sow_stories_catalogue", None)
     deliv_mapping, wp_to_ms, deliv_to_matched_wp = map_deliverables_to_milestones_v2(
-        filtered_deliverables, sorted_milestones, filtered_backlog, parsed_phases, contracted_deliverables, sow_catalogue
+        filtered_deliverables,
+        sorted_milestones,
+        filtered_backlog,
+        parsed_phases,
+        contracted_deliverables,
+        sow_catalogue,
+        schedule_end_date=baseline.sow_end_date,
     )
     unmapped_count = sum(1 for _, (_, _, is_unmapped) in deliv_mapping.items() if is_unmapped)
     is_backlog_phase_order_detected, _ = detect_backlog_phase_order(filtered_backlog, sorted_milestones, filtered_deliverables)
+
+    # MDL-01: When no interim milestones exist, bind deliverables directly to the schedule end date
+    # via the MS-TBC placeholder row without mutating baseline.milestones.
+    if not sorted_milestones:
+        placeholder_ms = None
+        if deliv_mapping:
+            placeholder_ms = next(iter(deliv_mapping.values()))[0]
+        if placeholder_ms is None:
+            placeholder_ms = Milestone(
+                id="MS-TBC",
+                description=(
+                    "Engagement completion (no interim milestones stated)"
+                    if baseline.sow_end_date is not None
+                    else "Delivery milestones to be confirmed"
+                ),
+                external_date=baseline.sow_end_date,
+                internal_buffer_date=None,
+                owner="PMO Lead",
+            )
+        sorted_milestones = [placeholder_ms]
+        parsed_phases[placeholder_ms.id] = parse_milestone_phase(placeholder_ms)
+        if baseline.sow_end_date is not None:
+            ms_planned_start[placeholder_ms.id] = proj_start_date
+            ms_planned_finish[placeholder_ms.id] = baseline.sow_end_date
+            ms_date_basis[placeholder_ms.id] = "Contract end date"
+            ms_notes[placeholder_ms.id] = ["No interim milestones stated; deliverables bound to engagement end date"]
+        else:
+            ms_planned_start[placeholder_ms.id] = None
+            ms_planned_finish[placeholder_ms.id] = None
+            ms_date_basis[placeholder_ms.id] = "To be confirmed"
+            ms_notes[placeholder_ms.id] = ["Dates not stated in the SOW [CONFIRMATION REQUIRED]"]
+        ms_predecessors[placeholder_ms.id] = []
+        ms_schedule_links[placeholder_ms.id] = set()
+        workstream_groups = [("Project Delivery", [placeholder_ms])]
 
     # Deliverables per milestone
     delivs_by_ms: Dict[str, List[Deliverable]] = {m.id: [] for m in sorted_milestones}
@@ -1348,12 +1388,24 @@ def build_workbook_model(
 
             # Dates for Deliverables & Other work (v3 A10)
             deliv_start = m_start
-            if m.internal_buffer_date:
+            if m.id == "MS-TBC":
+                deliv_finish = m_finish
+            elif m.internal_buffer_date:
                 deliv_finish = m.internal_buffer_date
             elif is_multi_week and m_finish:
                 deliv_finish = m_finish - timedelta(days=7)
             else:
                 deliv_finish = m_finish
+
+            if deliv_start is not None and deliv_finish is not None and deliv_finish < deliv_start:
+                err_msg = (
+                    f"Inverted deliverable window for milestone {m.id}: "
+                    f"deliv_finish ({deliv_finish.isoformat()}) < deliv_start ({deliv_start.isoformat()}) "
+                    f"(external_date={m.external_date.isoformat() if m.external_date else 'None'}, "
+                    f"internal_buffer_date={m.internal_buffer_date.isoformat() if m.internal_buffer_date else 'None'})."
+                )
+                logger.error("MDL-01: %s", err_msg)
+                raise ValueError(err_msg)
 
             # Dates for Milestone Acceptance (v3 A10)
             if is_multi_week and m_finish:

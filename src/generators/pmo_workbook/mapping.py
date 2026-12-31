@@ -440,6 +440,7 @@ def map_deliverables_to_milestones_v2(
     parsed_phases: Dict[str, ParsedMilestonePhase],
     contracted_deliverables: Optional[Sequence[str]] = None,
     sow_catalogue: Optional[Sequence[SOWWorkItem]] = None,
+    schedule_end_date: Optional[date] = None,
 ) -> Tuple[Dict[str, Tuple[Milestone, str, bool]], Dict[str, Milestone], Dict[str, str]]:
     """Map deliverables to milestones according to MAP-03 precedence rules.
     
@@ -454,13 +455,22 @@ def map_deliverables_to_milestones_v2(
     if not milestones:
         placeholder = Milestone(
             id="MS-TBC",
-            description="Delivery milestones to be confirmed",
-            external_date=None,
+            description=(
+                "Engagement completion (no interim milestones stated)"
+                if schedule_end_date is not None
+                else "Delivery milestones to be confirmed"
+            ),
+            external_date=schedule_end_date,
             internal_buffer_date=None,
             owner="PMO Lead"
         )
+        basis_label = (
+            "Contract end date (no interim milestones)"
+            if schedule_end_date is not None
+            else "Fallback - MS-TBC"
+        )
         for d in deliverables:
-            deliv_mapping[d.id] = (placeholder, "Fallback - MS-TBC", True)
+            deliv_mapping[d.id] = (placeholder, basis_label, schedule_end_date is None)
         return deliv_mapping, {}, {}
 
     fallback_ms = milestones[-1]

@@ -74,6 +74,7 @@ class BaselineAggregator:
         decisions_ext: Optional[DecisionsExtraction] = None,
         conflicts_ext: Optional[ContractConflictsExtraction] = None,
         sow_awarded_date: Optional[date] = None,
+        sow_end_date: Optional[date] = None,
         kit_drafted_date: Optional[date] = None,
         award_date_source: Optional[AwardDateSource] = None,
     ) -> StartupKitBaseline:
@@ -252,6 +253,7 @@ class BaselineAggregator:
         elif charter.governance_tier == "Guided":
             buffer_days = 3
 
+        buffer_floor_date = sow_awarded_date
         for ms in milestones:
             ms.description = sanitize_report_text(ms.description)
             if ms.external_date is None:
@@ -259,7 +261,18 @@ class BaselineAggregator:
                     f"Confirm committed external completion date for {ms.id}. [CONFIRMATION REQUIRED]"
                 )
             elif ms.internal_buffer_date is None:
-                ms.internal_buffer_date = ms.external_date - timedelta(days=buffer_days)
+                computed_buffer = ms.external_date - timedelta(days=buffer_days)
+                if buffer_floor_date is not None and computed_buffer < buffer_floor_date:
+                    msg = (
+                        f"Milestone {ms.id} internal buffer ({computed_buffer.isoformat()} = "
+                        f"{ms.external_date.isoformat()} - {buffer_days}d) falls earlier than "
+                        f"project start/award date ({buffer_floor_date.isoformat()}). "
+                        f"Internal buffer left unset; confirm target buffer date. [CONFIRMATION REQUIRED]"
+                    )
+                    logger.warning("MDL-01: %s", msg)
+                    add_question(msg)
+                else:
+                    ms.internal_buffer_date = computed_buffer
 
             if ms.source_reference and ms.source_reference.confidence_score < 0.7:
                 add_question(
@@ -1096,6 +1109,7 @@ class BaselineAggregator:
             contract_ambiguities=contract_ambiguities,
             sow_stories_catalogue=sow_stories_catalogue,
             sow_awarded_date=awarded_dt,
+            sow_end_date=sow_end_date,
             award_date_source=award_date_source if awarded_dt else None,
             kit_drafted_date=drafted_dt,
             sla_met=sla_met,

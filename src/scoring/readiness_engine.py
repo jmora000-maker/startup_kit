@@ -529,20 +529,27 @@ class ReadinessScoringEngine:
                         continue
 
             elif gate_id == "G01-04":
+                is_buffer_q = "internal buffer" in q_lower
                 m_ms = re.search(r'(?:\[|\(|\b)(M(?:S)?-?\d+)(?:\]|\)|\b)', q, re.IGNORECASE)
                 if m_ms and baseline.milestones:
                     ms_num = int(re.search(r'\d+', m_ms.group(1)).group())
                     target_m = next((m for m in baseline.milestones if re.search(r'\d+', m.id) and int(re.search(r'\d+', m.id).group()) == ms_num), None)
                     if target_m and target_m.external_date is not None and _is_clean(target_m.owner):
-                        continue
+                        if is_buffer_q and target_m.internal_buffer_date is None:
+                            pass
+                        else:
+                            continue
                 elif baseline.milestones:
                     matched_m = next(
                         (m for m in baseline.milestones if any(w in q_lower for w in (m.description or "").lower().split() if len(w) > 4)),
                         None
                     )
                     if matched_m and matched_m.external_date is not None and _is_clean(matched_m.owner):
-                        continue
-                    if all(m.external_date is not None and _is_clean(m.owner) for m in baseline.milestones):
+                        if is_buffer_q and matched_m.internal_buffer_date is None:
+                            pass
+                        else:
+                            continue
+                    if all(m.external_date is not None and _is_clean(m.owner) and (not is_buffer_q or m.internal_buffer_date is not None) for m in baseline.milestones):
                         continue
 
             elif gate_id == "G01-07":

@@ -206,6 +206,16 @@ Could not verify independently whether `2026-12-28` appears in the other two sou
 
 **Decided (2026-12-31):** fix all three. (A) root-cause fix in the extraction prompt; (B) a floor on the buffer-date computation; (C) a sanity check in `builder.py` before `deliv_finish` is assigned. Implementation prompt sent to Junie.
 
+**Done (2026-12-31).** Implementation independently verified via real `git diff` across 9 `src/` files plus full review of the new `tests/test_mdl01_milestones.py` (not a report summary — both read directly).
+
+- **(A)** `MILESTONES_PROMPT` now explicitly lists “NOT a milestone” vs. “IS a milestone” examples matching this SOW’s actual wording, and requires `"milestones": []` when none are stated. `extract_stated_end_date()` added and wired through `orchestrator.py` → `aggregator.py` → `StartupKitBaseline.sow_end_date`. `map_deliverables_to_milestones_v2()` and `builder.py`’s `MS-TBC` placeholder now bind deliverables directly to `sow_end_date` with no buffer subtraction, confirmed via `deliv_finish = m_finish` for `m.id == "MS-TBC"`. Confirmed no mutation of `baseline.milestones` (placeholder is a local variable, deduplicated between `mapping.py` and `builder.py` rather than constructed twice).
+- **(B)** `aggregator.py` floor: when the computed buffer would fall before `sow_awarded_date`, `internal_buffer_date` is left `None` (not silently clamped), with a `WARNING` log and an open `[CONFIRMATION REQUIRED]` question. Companion fix to `readiness_engine.py` prevents that open question from being auto-pruned by the G01-04 gate while the buffer is unset — a necessary, correctly-scoped consequence of (B), not creep.
+- **(C)** `builder.py` inversion guard: explicit `deliv_finish < deliv_start` check raises `ValueError` naming the milestone ID and all four relevant date values, confirmed independent of SCH-07 (fires with `require_task_planning=False`).
+
+**Test evidence:** `test_builder_zero_milestones_binds_del18_to_jan_15_2027_with_sch07` reproduces the exact real scenario end-to-end and confirms DEL-18 binds to `2027-01-04 → 2027-01-15` (not the old fabricated `2026-12-28`). `test_aggregator_buffer_floor_warns_and_leaves_buffer_unset` uses the exact real failing values as a direct regression test. `test_builder_raises_specific_error_on_inverted_deliverable_window` confirms guard (C) independently of SCH-07. Regression coverage both ways: discrete milestones still extract correctly; buffer still computes normally above the floor; zero-milestones-with-no-end-date no longer crashes (`IndexError` → clean `None`). 10 targeted tests + 99 passed across regression suites, zero regressions.
+
+**Not yet done:** full `pytest` suite and live re-run against the real production PDF were not run in Junie’s environment (missing `googleapiclient`, PDF not in workspace) — verified instead via an equivalent local fixture. Recommended next step: redeploy and re-run the same real UAT document one more time to get final live confirmation that DEL-18 now succeeds with zero milestones bound to the real Estimated Completion Date, closing the loop with the same rigor as UX-01’s live check.
+
 ## Agent spec: Resolver
 
 | ID | Requirement | Status | Test |

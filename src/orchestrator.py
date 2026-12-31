@@ -25,7 +25,7 @@ from src.core.models import (
 )
 from src.extractors.service import IngestionService, IngestSource
 from src.extractors.startup_kit_docx_parser import StartupKitDocxParser
-from src.extractors.date_extractor import extract_stated_award_date
+from src.extractors.date_extractor import extract_stated_award_date, extract_stated_end_date
 from src.llm.client import LangChainLLMClient, MockLLMClient, CachingLLMClient
 from src.llm.mock_responses import create_mock_llm_client
 from src.llm.validation import validate_and_repair_baseline
@@ -434,6 +434,9 @@ class StartupKitController:
         stated_award_date, date_warning = extract_stated_award_date(documents)
         if stated_award_date:
             logger.info("Extracted stated SOW award/start date: %s", stated_award_date)
+        stated_end_date = extract_stated_end_date(documents)
+        if stated_end_date:
+            logger.info("Extracted stated SOW completion/end date: %s", stated_end_date)
 
         # 2. Multi-Pass LLM Extraction (Concurrent Execution)
         progress("extracting")
@@ -549,6 +552,7 @@ class StartupKitController:
             decisions_ext=decisions,
             conflicts_ext=conflicts,
             sow_awarded_date=stated_award_date,
+            sow_end_date=stated_end_date,
             award_date_source=AWARD_DATE_SOURCE_STATED if stated_award_date else None,
         )
 

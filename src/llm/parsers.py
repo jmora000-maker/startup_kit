@@ -85,7 +85,7 @@ class DeliverablesDomainExtractor(IDomainExtractor):
 
 
 class MilestonesDomainExtractor(IDomainExtractor):
-    """Extracts contractual milestones, external dates, and internal buffers."""
+    """Extracts explicit contractual milestones (optional; empty list when none are stated)."""
 
     def extract(self, documents: List[ExtractedDocument], llm_client: ILLMClient) -> MilestonesExtraction:
         docs_text = format_documents_for_prompt(documents)

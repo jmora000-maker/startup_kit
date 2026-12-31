@@ -23,6 +23,11 @@ START_DATE_STMT_REGEX = re.compile(
     re.IGNORECASE
 )
 
+END_DATE_STMT_REGEX = re.compile(
+    r'\b(?:Estimated\s+Completion\s+Date|Project\s+Completion\s+Date|Estimated\s+End\s+Date|Project\s+End\s+Date|Completion\s+Date|End\s+Date)[:\s]+([A-Za-z]+\s+\d{1,2},?\s*\d{4}|\d{4}-\d{2}-\d{2})',
+    re.IGNORECASE
+)
+
 
 def parse_date_string(date_str: str) -> Optional[date]:
     """Parse date from string normalized from statement match."""
@@ -94,3 +99,16 @@ def extract_stated_award_date(
             logger.warning(warning_msg)
 
     return selected_date, warning_msg
+
+
+def extract_stated_end_date(
+    documents: Sequence[ExtractedDocument],
+) -> Optional[date]:
+    """Extract an explicit engagement completion/end date from ingested documents (MDL-01)."""
+    for doc in documents:
+        text = doc.text_content or ""
+        for m in END_DATE_STMT_REGEX.finditer(text):
+            d = parse_date_string(m.group(1))
+            if d:
+                return d
+    return None
