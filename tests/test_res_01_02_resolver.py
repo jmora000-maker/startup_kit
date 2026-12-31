@@ -325,5 +325,7 @@ def test_controller_run_invokes_retry_hook_before_date_shift_and_threads_escalat
     assert result.paused is True
     assert result.run_id is not None
     stored_run = storage.get_run(result.run_id)
-    assert stored_run.escalation_notes == expected_notes
+    assert stored_run.escalation_notes is not None
+    for note in expected_notes:
+        assert note in stored_run.escalation_notes
     assert stored_run.baseline["project_name"] == "Hook-Updated Project Name"

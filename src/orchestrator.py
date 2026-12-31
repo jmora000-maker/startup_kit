@@ -540,6 +540,15 @@ class StartupKitController:
         logger.info("Running extraction validation layer and reconciliation...")
         validation_report = validate_and_repair_baseline(baseline, date_conflict_warning=date_warning)
 
+        # BAS-12: Extraction-fidelity audit (GEN-06) before date shifting or review pause
+        from src.llm.fidelity_audit import audit_extraction_fidelity, format_fidelity_escalation_notes
+        fidelity_findings = audit_extraction_fidelity(baseline, documents)
+        fidelity_notes: List[str] = []
+        if fidelity_findings:
+            validation_report.findings.extend(fidelity_findings)
+            fidelity_notes = format_fidelity_escalation_notes(fidelity_findings)
+            logger.warning("BAS-12 extraction-fidelity audit flagged %d finding(s).", len(fidelity_findings))
+
         # RES-01/RES-02: optional Resolver retry pass on unshifted dates before Fact Review
         escalation_notes: Optional[List[str]] = None
         if retry_hook is not None:
@@ -550,6 +559,9 @@ class StartupKitController:
                 self.llm_client,
                 date_warning,
             )
+
+        if fidelity_notes:
+            escalation_notes = list(escalation_notes or []) + fidelity_notes
 
         # HTL-104: Apply start date shift if user provided a start_date on Generate page or CLI
         if start_date:
