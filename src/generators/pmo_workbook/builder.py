@@ -69,6 +69,14 @@ from src.generators.pmo_workbook.dependency_extraction import (
     extract_schedule_dependencies_llm,
     infer_source_item_id,
 )
+from src.generators.pmo_workbook.task_planning import (
+    DeliverableTaskPlanResult,
+    RiskLevel,
+    TaskPlanEscalation,
+    TaskPlanningError,
+    plan_deliverable_tasks,
+    rollup_milestone_risk,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -508,8 +516,14 @@ def build_workbook_model(
     today: Optional[date] = None,
     start_date: Optional[date] = None,
     llm_client: Optional[ILLMClient] = None,
+    require_task_planning: bool = False,
 ) -> WorkbookModel:
     """Pure builder that transforms a StartupKitBaseline into a complete WorkbookModel according to v3 spec."""
+    use_llm_task_planning = llm_client is not None or require_task_planning
+    deliverable_risk_flags: Dict[str, str] = {}
+    milestone_risk_flags: Dict[str, str] = {}
+    task_planning_escalations: List[TaskPlanEscalation] = []
+    planned_results: Dict[str, DeliverableTaskPlanResult] = {}
     if today is None:
         today = date.today()
 
@@ -1411,6 +1425,7 @@ def build_workbook_model(
                     last_prereq_wbs_code = pr_task_wbs
 
             # 7.3 Deliverables under this milestone
+            ms_deliv_risks: List[RiskLevel] = []
             for d in m_delivs:
                 current_l3_idx += 1
                 deliv_wbs_code = f"{ms_wbs_code}.{current_l3_idx}"
@@ -1450,9 +1465,6 @@ def build_workbook_model(
                                 d_story_ids.append(s)
                 d_sow_stories_str = ", ".join(d_story_ids)
 
-                # Work type classification
-                work_type, task_templates = classify_deliverable_work_type(d_name)
-
                 # Acceptance criteria & evidence
                 if isinstance(d.acceptance_criteria, list):
                     ac_lines = [f"• {clean_text_v2(c)}" for c in d.acceptance_criteria if c and clean_text_v2(c)]
@@ -1467,16 +1479,56 @@ def build_workbook_model(
                     criteria_parts.append(f"Evidence: {ev_text}")
                 combined_criteria = "\n".join(criteria_parts) if (isinstance(d.acceptance_criteria, list) and len(d.acceptance_criteria) > 1) else "; ".join(criteria_parts)
 
-                deliv_notes = [f"Work type: {work_type}"]
+                # Missing evidence note (v5 A26)
+                ev_raw = d.evidence_required or ""
+                is_missing_ev = (not ev_raw.strip()) or ("[CONFIRMATION REQUIRED]" in ev_raw) or (ev_raw.strip().lower() in ("placeholder", "none", "tbd"))
+
+                # SCH-07: LLM task planning convergence loop (NO fallback template)
+                plan_result: Optional[DeliverableTaskPlanResult] = None
+                if use_llm_task_planning:
+                    ctx_items: List[str] = []
+                    for wp in non_degen_wps:
+                        wp_title = strip_work_package_prefix(clean_text_v2(wp.title))
+                        ctx_items.append(f"{wp.id}: {wp_title}")
+                    for s_id in d_story_ids:
+                        s_title = story_catalogue_titles.get(s_id, "")
+                        ctx_items.append(f"{s_id}: {s_title}" if s_title else s_id)
+                    try:
+                        plan_result = plan_deliverable_tasks(
+                            deliverable=d,
+                            milestone=m,
+                            deliv_start=deliv_start,
+                            deliv_finish=deliv_finish,
+                            llm_client=llm_client,
+                            acceptance_mode=acceptance_mode,
+                            context_items=ctx_items,
+                        )
+                        planned_results[d.id] = plan_result
+                        deliverable_risk_flags[d.id] = plan_result.check.risk_flag
+                        ms_deliv_risks.append(plan_result.check.risk_flag)
+                    except TaskPlanningError as exc:
+                        task_planning_escalations.extend(exc.escalations)
+                        deliverable_risk_flags[d.id] = "HIGH"
+                        ms_deliv_risks.append("HIGH")
+
+                    deliv_notes = []
+                    if plan_result is not None:
+                        chk = plan_result.check
+                        deliv_notes.append(
+                            f"Schedule risk: {chk.risk_flag} "
+                            f"(P50 {chk.critical_path_p50_days:g}d / P80 {chk.critical_path_p80_days:g}d "
+                            f"vs {chk.available_working_days}wd window)"
+                        )
+                else:
+                    # Legacy offline path (only when llm_client is None and require_task_planning=False)
+                    work_type, task_templates = classify_deliverable_work_type(d_name)
+                    deliv_notes = [f"Work type: {work_type}"]
+
                 if d_owner_note:
                     deliv_notes.append(d_owner_note)
                 if d.id in evidence_flags_map:
                     _, flag_note = evidence_flags_map[d.id]
                     deliv_notes.append(flag_note)
-
-                # Missing evidence note (v5 A26)
-                ev_raw = d.evidence_required or ""
-                is_missing_ev = (not ev_raw.strip()) or ("[CONFIRMATION REQUIRED]" in ev_raw) or (ev_raw.strip().lower() in ("placeholder", "none", "tbd"))
                 if is_missing_ev:
                     deliv_notes.append("Evidence not defined in baseline - agree with the client")
 
@@ -1510,7 +1562,59 @@ def build_workbook_model(
                     outline_level=2,
                 ))
 
-                # Deliverable Level 4 tasks
+                if use_llm_task_planning:
+                    if plan_result is None:
+                        continue
+                    # Materialize SCH-07 planned tasks with deterministic CPM dates and DAG predecessors
+                    local_to_wbs: Dict[str, str] = {}
+                    for t_idx, st in enumerate(plan_result.check.scheduled_tasks, 1):
+                        local_to_wbs[st.task.task_id.strip()] = f"{deliv_wbs_code}.{t_idx}"
+
+                    for t_idx, st in enumerate(plan_result.check.scheduled_tasks, 1):
+                        t_wbs = f"{deliv_wbs_code}.{t_idx}"
+                        t_name_trunc, name_note = truncate_task_name(clean_text_v2(st.task.name))
+                        dep_wbs = [
+                            local_to_wbs[dep.strip()]
+                            for dep in st.task.depends_on
+                            if dep.strip() in local_to_wbs
+                        ]
+                        if dep_wbs:
+                            task_pred = ", ".join(dep_wbs)
+                        else:
+                            task_pred = last_prereq_wbs_code or ""
+
+                        dur_note = f"P50 {st.task.duration_p50_days:g}d / P80 {st.task.duration_p80_days:g}d"
+                        if st.is_critical_p50:
+                            dur_note += " (Critical path)"
+                        all_t_notes = deduplicate_notes([dur_note, st.task.rationale, name_note])
+
+                        wbs_rows.append(WBSRow(
+                            wbs_code=t_wbs,
+                            level=4,
+                            element_type="Task",
+                            name=t_name_trunc,
+                            workstream=ws_name,
+                            milestone_id=m.id,
+                            deliverable_id=d.id,
+                            source_id="",
+                            sow_stories=d_sow_stories_str,
+                            owner=clean_text_v2(st.task.owner_role) or "Talent PM",
+                            planned_start=st.planned_start,
+                            planned_finish=st.planned_finish,
+                            milestone_date=None,
+                            status="Not Started",
+                            cadence="",
+                            predecessors=task_pred,
+                            acceptance_criteria="",
+                            linked_raid_ids="",
+                            source="LLM Task Plan (SCH-07)",
+                            mapping_basis="",
+                            notes=all_t_notes,
+                            outline_level=3,
+                        ))
+                    continue
+
+                # Legacy Deliverable Level 4 tasks (only when llm_client is None and require_task_planning=False)
                 task_rows_to_add: List[Tuple[str, str, str, str, str, str, Optional[str], str]] = []
                 # (name, owner, source, source_id, criteria, mapping_basis, note, sow_stories)
 
@@ -1630,6 +1734,69 @@ def build_workbook_model(
                         outline_level=3,
                     ))
                     prev_task_wbs = t_wbs
+
+            if use_llm_task_planning:
+                ms_risk = rollup_milestone_risk(ms_deliv_risks)
+                milestone_risk_flags[m.id] = ms_risk
+                risk_note = f"Schedule risk: {ms_risk}"
+                for idx_s in range(len(schedule_rows) - 1, -1, -1):
+                    sr = schedule_rows[idx_s]
+                    if sr.row_type == "Milestone" and sr.wbs_code == ms_wbs_code:
+                        schedule_rows[idx_s] = ScheduleRow(
+                            wbs_code=sr.wbs_code,
+                            row_type=sr.row_type,
+                            workstream=sr.workstream,
+                            milestone_id=sr.milestone_id,
+                            name=sr.name,
+                            scope=sr.scope,
+                            owner=sr.owner,
+                            planned_start=sr.planned_start,
+                            planned_finish=sr.planned_finish,
+                            internal_buffer_date=sr.internal_buffer_date,
+                            external_date=sr.external_date,
+                            date_basis=sr.date_basis,
+                            status=sr.status,
+                            predecessor=sr.predecessor,
+                            client_prerequisites=sr.client_prerequisites,
+                            critical_path_assumptions=sr.critical_path_assumptions,
+                            linked_deliverables=sr.linked_deliverables,
+                            sow_stories=sr.sow_stories,
+                            linked_raid_ids=sr.linked_raid_ids,
+                            source=sr.source,
+                            notes=deduplicate_notes([sr.notes, risk_note]),
+                            outline_level=sr.outline_level,
+                            child_row_range=sr.child_row_range,
+                        )
+                        break
+                for idx_w in range(len(wbs_rows) - 1, -1, -1):
+                    wr = wbs_rows[idx_w]
+                    if wr.element_type == "Milestone" and wr.wbs_code == ms_wbs_code:
+                        wbs_rows[idx_w] = WBSRow(
+                            wbs_code=wr.wbs_code,
+                            level=wr.level,
+                            element_type=wr.element_type,
+                            name=wr.name,
+                            workstream=wr.workstream,
+                            milestone_id=wr.milestone_id,
+                            deliverable_id=wr.deliverable_id,
+                            source_id=wr.source_id,
+                            sow_stories=wr.sow_stories,
+                            owner=wr.owner,
+                            planned_start=wr.planned_start,
+                            planned_finish=wr.planned_finish,
+                            milestone_date=wr.milestone_date,
+                            status=wr.status,
+                            cadence=wr.cadence,
+                            predecessors=wr.predecessors,
+                            acceptance_criteria=wr.acceptance_criteria,
+                            linked_raid_ids=wr.linked_raid_ids,
+                            source=wr.source,
+                            mapping_basis=wr.mapping_basis,
+                            notes=deduplicate_notes([wr.notes, risk_note]),
+                            outline_level=wr.outline_level,
+                            child_row_range=wr.child_row_range,
+                        )
+                        break
 
             # 7.3 Other {workstream} work (when unmatched work packages exist)
             other_wps = other_wps_by_ms.get(m.id, [])
@@ -2450,6 +2617,13 @@ def build_workbook_model(
 
     evidence_flags_list = sorted(list(flagged_deliv_ids), key=natural_sort_key)
 
+    if task_planning_escalations:
+        raise TaskPlanningError(
+            task_planning_escalations,
+            partial_plans=planned_results,
+            milestone_risk_flags=milestone_risk_flags,
+        )
+
     return WorkbookModel(
         project_name=baseline.project_name or "Project",
         client_name=client_name,
@@ -2471,4 +2645,7 @@ def build_workbook_model(
         evidence_flags=evidence_flags_list,
         flagged_evidence_deliverables=flagged_deliv_ids,
         traceability=traceability_dict,
+        milestone_risk_flags=milestone_risk_flags,
+        deliverable_risk_flags=deliverable_risk_flags,
+        task_planning_escalations=[],
     )

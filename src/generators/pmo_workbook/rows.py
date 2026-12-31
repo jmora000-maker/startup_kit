@@ -117,3 +117,6 @@ class WorkbookModel:
     evidence_flags: List[str] = field(default_factory=list)
     flagged_evidence_deliverables: Set[str] = field(default_factory=set)
     traceability: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    milestone_risk_flags: Dict[str, str] = field(default_factory=dict)
+    deliverable_risk_flags: Dict[str, str] = field(default_factory=dict)
+    task_planning_escalations: List[str] = field(default_factory=list)

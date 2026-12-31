@@ -7,6 +7,7 @@ takes no arguments from argparse or os.environ, and simply returns a ready-to-us
 ``MockLLMClient``.
 """
 
+import re
 from datetime import date
 
 from src.core.models import (
@@ -36,6 +37,10 @@ from src.core.models import (
     CommercialGuardrail,
     TalentOnboardingRecord,
     TalentMember,
+)
+from src.generators.pmo_workbook.task_planning import (
+    DeliverableTaskPlan,
+    PlannedTask,
 )
 from src.generators.scope_baseline.models import (
     PracticalDecisionExample,
@@ -453,4 +458,52 @@ def create_mock_llm_client() -> MockLLMClient:
             ]
         )
     )
+    def _mock_task_plan(prompt: str) -> DeliverableTaskPlan:
+        id_match = re.search(r"^- ID:\s*(.+)$", prompt, re.MULTILINE)
+        name_match = re.search(r"^- Name:\s*(.+)$", prompt, re.MULTILINE)
+        days_match = re.search(r"\((\d+)\s+working days available", prompt)
+        deliv_id = id_match.group(1).strip() if id_match else "DEL-01"
+        deliv_name = name_match.group(1).strip() if name_match else deliv_id
+        avail = max(1, int(days_match.group(1))) if days_match else 5
+        d1 = max(0.5, round(avail * 0.25, 1))
+        d2 = max(0.5, round(avail * 0.45, 1))
+        d3 = max(0.25, round(max(0.25, avail - d1 - d2), 1))
+        if d1 + d2 + d3 > avail:
+            each = round(avail / 3.0, 2)
+            d1, d2, d3 = each, each, round(avail - 2 * each, 2)
+        return DeliverableTaskPlan(
+            deliverable_id=deliv_id,
+            tasks=[
+                PlannedTask(
+                    task_id="T1",
+                    name=f"Confirm scope and requirements for {deliv_name}",
+                    owner_role="Talent PM",
+                    depends_on=[],
+                    duration_p50_days=d1,
+                    duration_p80_days=round(d1 * 1.2, 2),
+                    rationale="Align inputs and acceptance expectations before execution.",
+                ),
+                PlannedTask(
+                    task_id="T2",
+                    name=f"Execute core work for {deliv_name}",
+                    owner_role="Toptal Delivery Team",
+                    depends_on=["T1"],
+                    duration_p50_days=d2,
+                    duration_p80_days=round(d2 * 1.25, 2),
+                    rationale="Primary effort to produce the deliverable.",
+                ),
+                PlannedTask(
+                    task_id="T3",
+                    name=f"Review and finalize {deliv_name}",
+                    owner_role="Delivery Manager",
+                    depends_on=["T2"],
+                    duration_p50_days=d3,
+                    duration_p80_days=round(d3 * 1.2, 2),
+                    rationale="Verify quality against acceptance criteria and prepare handoff.",
+                ),
+            ],
+            planning_notes="Offline mock task plan sized to the requested window.",
+        )
+
+    client.set_response(DeliverableTaskPlan, _mock_task_plan)
     return client

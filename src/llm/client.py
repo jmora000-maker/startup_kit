@@ -16,6 +16,8 @@ from src.llm.caching_client import CachingLLMClient, LLMCacheMiss, compute_cache
 logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
+_VALID_PROVIDERS: Set[str] = {"anthropic", "openai"}
+
 
 # Pre-seeded cache of schemas that exceed Anthropic native CFG grammar compilation limits
 _KNOWN_COMPLEX_SCHEMAS: set[str] = {
@@ -200,18 +202,69 @@ class LangChainLLMClient(ILLMClient):
         self.openai_max_tokens = get_clamped_max_tokens("openai", self.openai_model_name, self.max_tokens)
         self.fallback_domains: list[str] = []
 
+        configured_default = (getattr(config, "default_provider", "") or "").lower().strip()
+        if configured_default not in _VALID_PROVIDERS:
+            raise ValueError(
+                f"Invalid configured default LLM provider {configured_default!r} "
+                f"(from config.default_provider / LLM_PROVIDER). "
+                f"Expected one of {sorted(_VALID_PROVIDERS)}."
+            )
+        self.configured_default_provider: str = configured_default
+        self.last_provider_used: Optional[str] = None
+        self.last_provider_matches_default: Optional[bool] = None
+        self.last_provider_info: Optional[dict[str, Any]] = None
+
         if primary_provider is not None:
-            self.primary_provider = primary_provider.lower().strip()
+            resolved_provider = primary_provider.lower().strip()
+            if resolved_provider not in _VALID_PROVIDERS:
+                raise ValueError(
+                    f"Invalid primary_provider {resolved_provider!r}. "
+                    f"Expected one of {sorted(_VALID_PROVIDERS)}."
+                )
+            self.primary_provider = resolved_provider
+            self.provider_selection_reason = (
+                "explicit_override" if resolved_provider != configured_default else "explicit_default"
+            )
         elif chat_model is not None and openai_chat_model is None:
             self.primary_provider = "anthropic"
+            self.provider_selection_reason = (
+                "default" if "anthropic" == configured_default else "only_configured_model"
+            )
         elif openai_chat_model is not None and chat_model is None:
             self.primary_provider = "openai"
+            self.provider_selection_reason = (
+                "default" if "openai" == configured_default else "only_configured_model"
+            )
         elif self.api_key and not self.openai_api_key:
             self.primary_provider = "anthropic"
+            self.provider_selection_reason = (
+                "default" if "anthropic" == configured_default else "only_available_key"
+            )
         elif self.openai_api_key and not self.api_key:
             self.primary_provider = "openai"
+            self.provider_selection_reason = (
+                "default" if "openai" == configured_default else "only_available_key"
+            )
         else:
-            self.primary_provider = "anthropic"
+            self.primary_provider = configured_default
+            self.provider_selection_reason = "default"
+
+        if self.primary_provider != self.configured_default_provider:
+            logger.warning(
+                "LangChainLLMClient initialized with NON-DEFAULT primary_provider=%r "
+                "(configured default=%r, reason=%r).",
+                self.primary_provider,
+                self.configured_default_provider,
+                self.provider_selection_reason,
+            )
+        else:
+            logger.info(
+                "LangChainLLMClient initialized with primary_provider=%r "
+                "(matches configured default=%r, reason=%r).",
+                self.primary_provider,
+                self.configured_default_provider,
+                self.provider_selection_reason,
+            )
 
         # Primary / Fallback Anthropic model
         if chat_model is not None:
@@ -291,6 +344,47 @@ class LangChainLLMClient(ILLMClient):
                         pass
         return True
 
+    def _record_provider_used(
+        self,
+        provider: str,
+        *,
+        used_fallback: bool = False,
+        schema_name: Optional[str] = None,
+    ) -> None:
+        """Record and log which provider actually handled the most recent LLM call."""
+        normalized = (provider or "").lower().strip()
+        matches_default = normalized == self.configured_default_provider
+        selection = "fallback" if used_fallback else self.provider_selection_reason
+        model = self.openai_model_name if normalized == "openai" else self.model_name
+        self.last_provider_used = normalized
+        self.last_provider_matches_default = matches_default
+        self.last_provider_info = {
+            "provider": normalized,
+            "model": model,
+            "configured_default": self.configured_default_provider,
+            "matches_default": matches_default,
+            "selection": selection,
+        }
+        target = f" schema={schema_name!r}" if schema_name else ""
+        if matches_default and not used_fallback:
+            logger.info(
+                "LLM call handled by provider=%r model=%r (matches configured default=%r, selection=%r)%s",
+                normalized,
+                model,
+                self.configured_default_provider,
+                selection,
+                target,
+            )
+        else:
+            logger.warning(
+                "LLM call handled by provider=%r model=%r (NON-DEFAULT; configured default=%r, selection=%r)%s",
+                normalized,
+                model,
+                self.configured_default_provider,
+                selection,
+                target,
+            )
+
     def _invoke_openai_structured(self, schema: Type[T], messages: list) -> T:
         if self._openai_chat_model is None:
             raise ValueError("OpenAI chat model is not configured.")
@@ -341,7 +435,9 @@ class LangChainLLMClient(ILLMClient):
                 openai_exc_ref: Optional[Exception] = None
                 # Step 1a: Attempt OpenAI native structured outputs
                 try:
-                    return self._invoke_openai_structured(schema, messages)
+                    res = self._invoke_openai_structured(schema, messages)
+                    self._record_provider_used("openai", schema_name=schema_name)
+                    return res
                 except Exception as openai_exc:
                     openai_native_failed = True
                     openai_exc_ref = openai_exc
@@ -389,6 +485,7 @@ class LangChainLLMClient(ILLMClient):
                         try:
                             structured_anthropic = self._chat_model.with_structured_output(schema, method="json_schema")
                             result = structured_anthropic.invoke(messages)
+                            self._record_provider_used("anthropic", used_fallback=True, schema_name=schema_name)
                             if isinstance(result, schema):
                                 return result
                             if isinstance(result, dict):
@@ -421,6 +518,7 @@ class LangChainLLMClient(ILLMClient):
                     try:
                         structured_llm = self._chat_model.with_structured_output(schema, method="json_schema")
                         result = structured_llm.invoke(messages)
+                        self._record_provider_used("anthropic", schema_name=schema_name)
                         if isinstance(result, schema):
                             return result
                         if isinstance(result, dict):
@@ -464,6 +562,7 @@ class LangChainLLMClient(ILLMClient):
                     try:
                         structured_llm = self._chat_model.with_structured_output(schema, method="json_schema")
                         result = structured_llm.invoke(messages)
+                        self._record_provider_used("anthropic", schema_name=schema_name)
                         if isinstance(result, schema):
                             return result
                         if isinstance(result, dict):
@@ -521,7 +620,9 @@ class LangChainLLMClient(ILLMClient):
                         schema_name,
                     )
                     try:
-                        return self._invoke_openai_structured(schema, messages)
+                        res = self._invoke_openai_structured(schema, messages)
+                        self._record_provider_used("openai", used_fallback=True, schema_name=schema_name)
+                        return res
                     except Exception as openai_exc:
                         logger.warning(
                             "OpenAI structured invoke failed (%s): %s. Falling back to PydanticOutputParser via OpenAI.",
@@ -542,7 +643,9 @@ class LangChainLLMClient(ILLMClient):
             # 2. If Anthropic is not configured, attempt OpenAI directly
             elif self._openai_chat_model is not None:
                 try:
-                    return self._invoke_openai_structured(schema, messages)
+                    res = self._invoke_openai_structured(schema, messages)
+                    self._record_provider_used("openai", schema_name=schema_name)
+                    return res
                 except Exception as openai_exc:
                     logger.warning(
                         "OpenAI structured invoke failed (%s): %s. Falling back to PydanticOutputParser via OpenAI.",
@@ -611,6 +714,7 @@ class LangChainLLMClient(ILLMClient):
             if self._chat_model is not None:
                 response = self._chat_model.invoke(messages)
                 _check_anthropic_truncation(response)
+                self._record_provider_used("anthropic", used_fallback=(self.primary_provider != "anthropic"))
                 return extract_text_content(response.content if hasattr(response, "content") else response)
             raise ValueError("Anthropic chat model is not configured.")
 
@@ -618,6 +722,7 @@ class LangChainLLMClient(ILLMClient):
             if self._openai_chat_model is not None:
                 response = self._invoke_openai_text(messages)
                 _check_openai_truncation(response)
+                self._record_provider_used("openai", used_fallback=(self.primary_provider != "openai"))
                 return extract_text_content(response.content if hasattr(response, "content") else response)
             raise ValueError("OpenAI chat model is not configured.")
 
@@ -626,6 +731,7 @@ class LangChainLLMClient(ILLMClient):
                 try:
                     response = self._invoke_openai_text(messages)
                     _check_openai_truncation(response)
+                    self._record_provider_used("openai")
                     return extract_text_content(response.content if hasattr(response, "content") else response)
                 except Exception as openai_exc:
                     logger.warning(
@@ -642,11 +748,13 @@ class LangChainLLMClient(ILLMClient):
                         )
                         response = self._chat_model.invoke(messages)
                         _check_anthropic_truncation(response)
+                        self._record_provider_used("anthropic", used_fallback=True)
                         return extract_text_content(response.content if hasattr(response, "content") else response)
                     raise openai_exc
             elif self._chat_model is not None:
                 response = self._chat_model.invoke(messages)
                 _check_anthropic_truncation(response)
+                self._record_provider_used("anthropic")
                 return extract_text_content(response.content if hasattr(response, "content") else response)
             else:
                 raise ValueError(
@@ -660,6 +768,7 @@ class LangChainLLMClient(ILLMClient):
                 try:
                     response = self._chat_model.invoke(messages)
                     _check_anthropic_truncation(response)
+                    self._record_provider_used("anthropic")
                     return extract_text_content(response.content if hasattr(response, "content") else response)
                 except Exception as anthropic_exc:
                     logger.warning(
@@ -676,11 +785,13 @@ class LangChainLLMClient(ILLMClient):
                         )
                         response = self._invoke_openai_text(messages)
                         _check_openai_truncation(response)
+                        self._record_provider_used("openai", used_fallback=True)
                         return extract_text_content(response.content if hasattr(response, "content") else response)
                     raise anthropic_exc
             elif self._openai_chat_model is not None:
                 response = self._invoke_openai_text(messages)
                 _check_openai_truncation(response)
+                self._record_provider_used("openai")
                 return extract_text_content(response.content if hasattr(response, "content") else response)
             else:
                 raise ValueError(
@@ -702,6 +813,11 @@ class MockLLMClient(ILLMClient):
         self.text_responses = text_responses or {}
         self.call_history = []
         self.primary_provider = primary_provider
+        self.configured_default_provider = primary_provider
+        self.provider_selection_reason = "mock"
+        self.last_provider_used: Optional[str] = None
+        self.last_provider_matches_default: Optional[bool] = None
+        self.last_provider_info: Optional[dict[str, Any]] = None
         self.fallback_domains: list[str] = []
 
     def set_response(self, schema: Type[Any], response_obj: Any):
@@ -724,6 +840,8 @@ class MockLLMClient(ILLMClient):
         })
         if schema in self.responses_by_schema:
             res = self.responses_by_schema[schema]
+            if callable(res):
+                res = res(prompt)
             if isinstance(res, schema):
                 return res
             if isinstance(res, dict):
