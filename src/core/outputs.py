@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional, Union, TYPE_CHECKING
+from typing import Any, Dict, List, Optional, Union, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from src.generators.pmo_workbook import PMOWorkbookResult
@@ -73,3 +73,5 @@ class RunResult:
     # HTL-29 / HTL-02: pause-for-review run result fields
     paused: bool = False
     run_id: Optional[str] = None
+    # ARCH-02: per-artifact status, notes, risk_flag, files, updated_at keyed by artifact ID
+    artifacts: Dict[str, Any] = field(default_factory=dict)

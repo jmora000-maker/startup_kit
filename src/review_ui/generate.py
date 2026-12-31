@@ -519,7 +519,14 @@ def _render_results(run_result: RunResult) -> None:
         )
         return
 
-    st.success("Run complete.")
+    from src.review_ui import artifact_status
+
+    artifact_cards = artifact_status.artifacts_from_run_result(run_result)
+    has_issues = any(s.status in ("failed", "blocked") for s in artifact_cards.values())
+    if has_issues:
+        st.warning("Run completed with artifact issues. See per-artifact status cards below.")
+    else:
+        st.success("Run complete.")
     st.metric("Readiness score", f"{run_result.readiness_score:.1f}%")
 
     fallback_msg = format_fallback_message(run_result.fallback_domains, run_result.primary_provider)
@@ -547,36 +554,24 @@ def _render_results(run_result: RunResult) -> None:
             for finding in run_result.validation_report.findings:
                 st.write(f"**[{finding.severity.upper()}]** {finding.message} :gray[({finding.invariant_id})]")
 
-    targets = collect_download_targets(run_result)
-    if targets:
-        # INVESTIGATE 2: st.download_button genuinely pushes bytes straight to the browser's own
-        # save dialog (data is bytes here, so Streamlit uses the "application/octet-stream" MIME
-        # type, which every major browser downloads rather than displays inline) -- there is no
-        # separate server-side save the user needs to go find. The actual gap was that the label
-        # never showed the real generated file name, so after a silent, successful download a user
-        # had no way to know what file to look for. The label now always includes it.
-        st.caption("Download generated files (each button saves the named file via your browser's own download)")
-        drive_items = []
-        for target in targets:
-            if target.path.exists():
-                st.download_button(
-                    label=f"Download {target.label}: {target.path.name}",
-                    data=target.path.read_bytes(),
-                    file_name=target.path.name,
-                    mime="application/octet-stream",
-                    key=f"download::{target.path}",
-                )
-                drive_items.append(
-                    drive_export.DriveExportItem(
-                        label=target.label,
-                        filename=target.path.name,
-                        load_bytes=lambda p=target.path: p.read_bytes(),
-                    )
-                )
+    if artifact_cards:
+        admin_unlocked = bool(st.session_state.get("fact_review_admin_unlocked", False))
+        drive_items = artifact_status.render_artifact_cards(
+            artifact_cards,
+            key_prefix="generate",
+            load_bytes=lambda _fn, ref_str: Path(ref_str).read_bytes(),
+            admin_unlocked=admin_unlocked,
+            show_skipped=False,
+        )
         if drive_items:
+            first_ref = next(
+                (ref for state in artifact_cards.values() for ref in state.files.values()),
+                None,
+            )
+            key_suffix = str(Path(first_ref).parent) if first_ref else "run"
             drive_export.render_drive_export_controls(
                 drive_items,
-                key_prefix=f"generate::{targets[0].path.parent}",
+                key_prefix=f"generate::{key_suffix}",
             )
 
 

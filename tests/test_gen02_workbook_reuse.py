@@ -57,7 +57,7 @@ def test_generate_from_baseline_builds_workbook_model_once(tmp_path: Path):
     assert spy_client.call_args.kwargs.get("wb") is calls[0]
 
 
-def test_generate_from_baseline_builds_once_when_workbook_not_selected(tmp_path: Path):
+def test_generate_from_baseline_blocks_deck_when_workbook_not_selected(tmp_path: Path):
     baseline = load_baseline("arc_genomics")
     controller = StartupKitController(llm_client=create_mock_llm_client())
     outputs = OutputSelection(kit=False, checklist=False, workbook=False, slides=True, client_deck=True, scope_baseline=False)
@@ -84,7 +84,11 @@ def test_generate_from_baseline_builds_once_when_workbook_not_selected(tmp_path:
         )
 
     assert run_result.workbook is None
-    assert len(calls) == 1, f"Expected build_workbook_model to be called once, got {len(calls)}"
+    assert run_result.slides is None
+    assert run_result.client_deck is None
+    assert len(calls) == 0, f"Expected 0 build_workbook_model calls when workbook is not selected, got {len(calls)}"
+    assert run_result.artifacts["deck"].status == "blocked"
+    assert run_result.artifacts["schedule"].status == "skipped"
 
 
 def test_generate_from_baseline_skips_workbook_build_for_programmatic_client_deck(tmp_path: Path):

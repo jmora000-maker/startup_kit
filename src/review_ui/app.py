@@ -28,6 +28,7 @@ import streamlit as st  # noqa: E402
 from src.config import config
 from src.generators.scope_baseline.models import ScopeBaselineCritiqueError  # noqa: E402
 from src.review_storage import get_review_storage  # noqa: E402
+from src.review_ui import artifact_status  # noqa: E402
 from src.review_ui import drive_export  # noqa: E402
 from src.review_ui import facts as review  # noqa: E402
 from src.review_ui import generate as generate_page  # noqa: E402
@@ -41,14 +42,7 @@ logger = logging.getLogger(__name__)
 DEMO_FIXTURE_LABEL = review.DEMO_FIXTURE_OPTION
 
 
-def _is_trace_file(filename: str) -> bool:
-    """HTL-86: Identify per-deck trace manifest files that should only be downloadable when unlocked."""
-    clean = Path(filename).name
-    return (
-        clean.endswith(".trace.json")
-        or clean.endswith("_trace.json")
-        or clean.endswith("_Deck_Trace_Manifest.json")
-    )
+_is_trace_file = artifact_status.is_trace_file
 
 
 def _render_field(
@@ -389,7 +383,22 @@ def _render_fact_review_page() -> None:
         try:
             references, run_result = review.generate_approved_run(selected_run_id, storage=storage)
             st.session_state[f"fact_review::{selected_run_id}::generated_references"] = references
-            st.session_state["fact_review_flash_success"] = f"Run {selected_run_id} documents generated successfully."
+            result_artifacts = getattr(run_result, "artifacts", None) or {}
+            failed_keys = [
+                k for k, v in result_artifacts.items()
+                if (v.get("status") if isinstance(v, dict) else getattr(v, "status", None)) == "failed"
+            ]
+            blocked_keys = [
+                k for k, v in result_artifacts.items()
+                if (v.get("status") if isinstance(v, dict) else getattr(v, "status", None)) == "blocked"
+            ]
+            if failed_keys or blocked_keys:
+                st.session_state["fact_review_flash_success"] = (
+                    f"Run {selected_run_id} finished with issues "
+                    f"(failed: {', '.join(failed_keys) or 'none'}; blocked: {', '.join(blocked_keys) or 'none'})."
+                )
+            else:
+                st.session_state["fact_review_flash_success"] = f"Run {selected_run_id} documents generated successfully."
             gen_success = True
         except ScopeBaselineCritiqueError as exc:
             logger.warning(
@@ -406,7 +415,8 @@ def _render_fact_review_page() -> None:
         if gen_success:
             st.rerun()
 
-    # Render download buttons if generation references exist
+    # Render per-artifact status, notes, risk flags, and download cards (ARCH-02)
+    run_artifacts = None if is_fixture else getattr(run, "artifacts", None)
     generated_references = st.session_state.get(f"fact_review::{selected_run_id}::generated_references")
     if not is_fixture and not generated_references and run.state == "generated":
         if hasattr(storage, "list_generated_files"):
@@ -421,54 +431,32 @@ def _render_fact_review_page() -> None:
                 if existing_files:
                     generated_references = {p.name: str(p) for p in existing_files}
 
-    if generated_references:
+    artifact_cards = (
+        artifact_status.normalize_artifacts(run_artifacts)
+        if run_artifacts
+        else (artifact_status.artifacts_from_generated_files(generated_references) if generated_references else {})
+    )
+
+    if artifact_cards:
         admin_unlocked = bool(st.session_state.get("fact_review_admin_unlocked", False))
-        visible_files = {
-            fn: path
-            for fn, path in generated_references.items()
-            if admin_unlocked or not _is_trace_file(fn)
-        }
-        if visible_files:
-            st.caption("Download generated files (each button saves the named file via your browser's own download)")
-            drive_items = []
-            for filename, ref_path_str in visible_files.items():
-                clean_filename = Path(filename).name
-                try:
-                    file_bytes = (
-                        storage.get_file_bytes(selected_run_id, ref_path_str)
-                        if not is_fixture
-                        else Path(ref_path_str).read_bytes()
-                    )
-                except Exception as exc:
-                    file_bytes = None
-                    logger.warning(
-                        "Could not load '%s' for run '%s': %s",
-                        clean_filename,
-                        selected_run_id,
-                        exc,
-                    )
-                    st.warning(f"Could not load '{clean_filename}' for download: {exc}")
-                if file_bytes is not None:
-                    label = review.label_for_generated_file(clean_filename)
-                    st.download_button(
-                        label=f"Download {label}: {clean_filename}",
-                        data=file_bytes,
-                        file_name=clean_filename,
-                        mime="application/octet-stream",
-                        key=f"download::{selected_run_id}::{clean_filename}",
-                    )
-                    drive_items.append(
-                        drive_export.DriveExportItem(
-                            label=label,
-                            filename=clean_filename,
-                            load_bytes=lambda b=file_bytes: b,
-                        )
-                    )
-            if drive_items:
-                drive_export.render_drive_export_controls(
-                    drive_items,
-                    key_prefix=f"fact_review::{selected_run_id}",
-                )
+
+        def _load_artifact_bytes(clean_filename: str, ref_path_str: str) -> bytes:
+            if is_fixture:
+                return Path(ref_path_str).read_bytes()
+            return storage.get_file_bytes(selected_run_id, ref_path_str)
+
+        drive_items = artifact_status.render_artifact_cards(
+            artifact_cards,
+            key_prefix=f"fact_review::{selected_run_id}",
+            load_bytes=_load_artifact_bytes,
+            admin_unlocked=admin_unlocked,
+            show_skipped=False,
+        )
+        if drive_items:
+            drive_export.render_drive_export_controls(
+                drive_items,
+                key_prefix=f"fact_review::{selected_run_id}",
+            )
 
 
 def main() -> None:

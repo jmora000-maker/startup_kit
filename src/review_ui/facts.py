@@ -647,13 +647,41 @@ def generate_approved_run(
     elif outputs is None:
         outputs = OutputSelection(kit=True, checklist=True, workbook=True, slides=True, client_deck=True, scope_baseline=True)
 
-    result = controller.generate_from_baseline(
-        baseline=baseline,
-        output_dir=temp_out_dir,
-        outputs=outputs,
-        start_date=start_date,
-        on_progress=on_progress,
-    )
+    all_references: Dict[str, str] = {}
+
+    def _persist_artifact(artifact_key: str, state: Any) -> None:
+        persisted_files: Dict[str, str] = {}
+        raw_files = getattr(state, "files", None) or {}
+        existing_paths = [Path(p) for p in raw_files.values() if Path(p).exists()]
+        if existing_paths:
+            persisted_files = storage.put_generated_files(run_id, existing_paths)
+            all_references.update(persisted_files)
+        state_to_save = (
+            state.model_copy(update={"files": persisted_files}).model_dump(mode="json")
+            if hasattr(state, "model_copy")
+            else dict(state)
+        )
+        if hasattr(storage, "update_artifact_state"):
+            storage.update_artifact_state(run_id, artifact_key, state_to_save)
+
+    import inspect
+    gen_kwargs: Dict[str, Any] = {
+        "baseline": baseline,
+        "output_dir": temp_out_dir,
+        "outputs": outputs,
+        "start_date": start_date,
+        "on_progress": on_progress,
+    }
+    try:
+        sig = inspect.signature(controller.generate_from_baseline)
+        if "on_artifact_update" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        ):
+            gen_kwargs["on_artifact_update"] = _persist_artifact
+    except (TypeError, ValueError):
+        pass
+
+    result = controller.generate_from_baseline(**gen_kwargs)
 
     written_paths: List[Path] = []
     if result.kit_path and result.kit_path.exists():
@@ -677,8 +705,19 @@ def generate_approved_run(
     elif result.scope_baseline_path and result.scope_baseline_path.exists():
         written_paths.append(result.scope_baseline_path)
 
-    references = storage.put_generated_files(run_id, written_paths)
-    storage.update_status(run_id, "generated", if_state="approved")
+    remaining_paths = [p for p in written_paths if p.name not in all_references]
+    if remaining_paths or not all_references:
+        extra_refs = storage.put_generated_files(run_id, remaining_paths)
+        all_references.update(extra_refs)
+    references = all_references
+
+    result_artifacts = getattr(result, "artifacts", None) or {}
+    any_completed = (not result_artifacts) or any(
+        (getattr(st, "status", None) if not isinstance(st, dict) else st.get("status")) == "complete"
+        for st in result_artifacts.values()
+    )
+    if any_completed:
+        storage.update_status(run_id, "generated", if_state="approved")
 
     # BRG-01: Additive, non-blocking export of approved run outputs to Cloud SQL PostgreSQL.
     # Only run when REVIEW_STORAGE_BACKEND == "gcp" so local/dev and offline test runs never

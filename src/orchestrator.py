@@ -4,9 +4,9 @@ import shutil
 import logging
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import BinaryIO, Callable, Optional, List, Tuple, Union
+from typing import BinaryIO, Callable, Dict, Optional, List, Tuple, Union
 
 from src.config import config, normalize_person_name
 from src.core.interfaces import (
@@ -15,6 +15,7 @@ from src.core.interfaces import (
     IStartupKitDocxParser,
 )
 from src.core.models import (
+    ArtifactState,
     ExtractedDocument,
     StartupKitBaseline,
     OutputSelection,
@@ -53,6 +54,7 @@ from src.generators.onboarding_deck import export_onboarding_deck, OnboardingDec
 from src.generators.governance_deck import export_governance_deck, GovernanceDeckResult
 from src.generators.client_deck import export_client_deck, ClientDeckResult
 from src.generators.scope_baseline import export_scope_baseline, ScopeBaselineResult
+from src.generators.scope_baseline.models import ScopeBaselineCritiqueError
 from src.scoring.cli_reporter import (
     format_readiness_cli_summary,
     format_workbook_export_summary,
@@ -624,8 +626,17 @@ class StartupKitController:
         outputs: Optional[OutputSelection] = None,
         start_date: Optional[date] = None,
         on_progress: Optional[ProgressCallback] = None,
+        on_artifact_update: Optional[Callable[[str, ArtifactState], None]] = None,
+        wb_model: Optional[WorkbookModel] = None,
     ) -> RunResult:
-        """HTL-10: Produce the Kit, Checklist, Workbook, and deck from a validated/corrected baseline."""
+        """HTL-10: Produce the Kit, Checklist, Workbook, and deck from a validated/corrected baseline.
+
+        ARCH-02: Each artifact generator runs with independent result/error capture and reports
+        its own ArtifactState (pending/running/complete/blocked/failed/skipped) via
+        ``on_artifact_update`` and ``RunResult.artifacts``. Deck generation never silently calls
+        ``build_workbook_model()``; if a required Schedule/Workbook model is unavailable, ``deck``
+        is marked ``blocked``.
+        """
         progress = on_progress or _noop_progress
         if outputs is None:
             outputs = OutputSelection(kit=True, checklist=True, workbook=True, slides=True)
@@ -637,6 +648,23 @@ class StartupKitController:
         if start_date:
             from src.core.dates import shift_baseline_dates
             baseline = shift_baseline_dates(baseline, start_date)
+
+        artifacts: Dict[str, ArtifactState] = {
+            "scope_baseline": ArtifactState(status="pending"),
+            "schedule": ArtifactState(status="pending"),
+            "raid_log": ArtifactState(
+                status="skipped",
+                notes=["Standalone RAID Log generator is not yet implemented."],
+                updated_at=datetime.now(timezone.utc),
+            ),
+            "deck": ArtifactState(status="pending"),
+        }
+
+        def _set_artifact(key: str, state: ArtifactState) -> None:
+            state_with_ts = state.model_copy(update={"updated_at": datetime.now(timezone.utc)})
+            artifacts[key] = state_with_ts
+            if on_artifact_update is not None:
+                on_artifact_update(key, state_with_ts)
 
         kit_path: Optional[Path] = None
         checklist_path: Optional[Path] = None
@@ -652,11 +680,17 @@ class StartupKitController:
         if outputs.kit:
             progress("generating", "Startup Kit")
             logger.info("Generating Word Startup Kit document in %s...", out_path)
-            if hasattr(self.doc_writer, "write_kit_docx"):
-                kit_path = self.doc_writer.write_kit_docx(baseline, out_path)
-            else:
-                kit_path = self.doc_writer.write_docx(baseline, out_path)
-            written_paths.append(kit_path)
+            _set_artifact("kit", ArtifactState(status="running"))
+            try:
+                if hasattr(self.doc_writer, "write_kit_docx"):
+                    kit_path = self.doc_writer.write_kit_docx(baseline, out_path)
+                else:
+                    kit_path = self.doc_writer.write_docx(baseline, out_path)
+                written_paths.append(kit_path)
+                _set_artifact("kit", ArtifactState(status="complete", files={kit_path.name: str(kit_path)}))
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("Startup Kit generation failed: %s", exc)
+                _set_artifact("kit", ArtifactState(status="failed", notes=[str(exc)]))
 
         if outputs.checklist:
             progress("generating", "Readiness Checklist")
@@ -664,40 +698,189 @@ class StartupKitController:
 
         contract_type_clean = (baseline.contract_type or "").strip().lower()
         is_programmatic = "programmatic" in contract_type_clean or "retainer" in contract_type_clean
-        wb_model: Optional[WorkbookModel] = None
 
         if outputs.workbook:
             if is_programmatic:
                 logger.info("Skipping PMO Delivery Workbook export: not applicable to Programmatic commercial model (HTL-115).")
+                _set_artifact(
+                    "schedule",
+                    ArtifactState(
+                        status="skipped",
+                        notes=["Not applicable to Programmatic commercial model (HTL-115)."],
+                    ),
+                )
             else:
                 progress("generating", "Delivery Workbook")
                 logger.info("Exporting Project Delivery Workbook to %s", out_path)
-                wb_result = export_pmo_workbook(baseline, out_path, start_date=start_date, llm_client=self.llm_client)
-                wb_model = wb_result.model
-                written_paths.append(wb_result.file_path)
+                _set_artifact("schedule", ArtifactState(status="running"))
+                try:
+                    wb_result = export_pmo_workbook(baseline, out_path, start_date=start_date, llm_client=self.llm_client)
+                    wb_model = wb_result.model
+                    written_paths.append(wb_result.file_path)
+                    _set_artifact(
+                        "schedule",
+                        ArtifactState(
+                            status="complete",
+                            files={wb_result.file_path.name: str(wb_result.file_path)},
+                        ),
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.exception("Delivery Workbook generation failed: %s", exc)
+                    _set_artifact("schedule", ArtifactState(status="failed", notes=[str(exc)]))
+        elif wb_model is not None:
+            _set_artifact(
+                "schedule",
+                ArtifactState(
+                    status="complete",
+                    notes=["Using persisted Schedule/Workbook model."],
+                ),
+            )
+        else:
+            _set_artifact(
+                "schedule",
+                ArtifactState(
+                    status="skipped",
+                    notes=["Schedule/Workbook was not selected for generation."],
+                ),
+            )
 
-        if wb_model is None and (outputs.slides or (outputs.client_deck and not is_programmatic)):
-            wb_model = build_workbook_model(baseline, start_date=start_date, llm_client=self.llm_client)
+        if outputs.slides or outputs.client_deck:
+            deck_files: Dict[str, str] = {}
+            deck_notes: List[str] = []
+            deck_errors: List[str] = []
+            slides_blocked = False
+            client_deck_blocked = False
 
-        if outputs.slides:
-            progress("generating", "PS Governance Kickoff")
-            logger.info("Exporting PS Governance Kickoff Deck to %s", out_path)
-            deck_result = export_governance_deck(baseline, out_path, wb=wb_model, llm_client=self.llm_client)
-            written_paths.append(deck_result.file_path)
-            written_paths.append(deck_result.manifest_path)
+            if outputs.slides and wb_model is None:
+                slides_blocked = True
+                if artifacts["schedule"].status == "failed":
+                    deck_notes.append(
+                        "PS Governance Kickoff Deck blocked: Schedule/Workbook generation failed."
+                    )
+                elif is_programmatic:
+                    deck_notes.append(
+                        "PS Governance Kickoff Deck blocked: no Schedule/Workbook artifact is available for Programmatic commercial model."
+                    )
+                else:
+                    deck_notes.append(
+                        "PS Governance Kickoff Deck blocked: requires a completed Schedule/Workbook artifact."
+                    )
 
-        if outputs.client_deck:
-            progress("generating", "Client Kickoff Deck")
-            logger.info("Exporting Client Kickoff Deck to %s", out_path)
-            client_deck_result = export_client_deck(baseline, out_path, wb=wb_model, llm_client=self.llm_client)
-            written_paths.append(client_deck_result.file_path)
-            written_paths.append(client_deck_result.manifest_path)
+            if outputs.client_deck and not is_programmatic and wb_model is None:
+                client_deck_blocked = True
+                if artifacts["schedule"].status == "failed":
+                    deck_notes.append(
+                        "Client Kickoff Deck blocked: Schedule/Workbook generation failed."
+                    )
+                else:
+                    deck_notes.append(
+                        "Client Kickoff Deck blocked: requires a completed Schedule/Workbook artifact."
+                    )
+
+            will_run_slides = outputs.slides and not slides_blocked
+            will_run_client = outputs.client_deck and not client_deck_blocked
+
+            if will_run_slides or will_run_client:
+                _set_artifact("deck", ArtifactState(status="running"))
+
+            if will_run_slides:
+                progress("generating", "PS Governance Kickoff")
+                logger.info("Exporting PS Governance Kickoff Deck to %s", out_path)
+                try:
+                    deck_result = export_governance_deck(baseline, out_path, wb=wb_model, llm_client=self.llm_client)
+                    written_paths.append(deck_result.file_path)
+                    written_paths.append(deck_result.manifest_path)
+                    deck_files[deck_result.file_path.name] = str(deck_result.file_path)
+                    deck_files[deck_result.manifest_path.name] = str(deck_result.manifest_path)
+                except Exception as exc:  # noqa: BLE001
+                    logger.exception("PS Governance Kickoff Deck generation failed: %s", exc)
+                    deck_errors.append(f"PS Governance Kickoff Deck failed: {exc}")
+                    deck_notes.append(f"PS Governance Kickoff Deck failed: {exc}")
+
+            if will_run_client:
+                progress("generating", "Client Kickoff Deck")
+                logger.info("Exporting Client Kickoff Deck to %s", out_path)
+                try:
+                    client_deck_result = export_client_deck(baseline, out_path, wb=wb_model, llm_client=self.llm_client)
+                    written_paths.append(client_deck_result.file_path)
+                    written_paths.append(client_deck_result.manifest_path)
+                    deck_files[client_deck_result.file_path.name] = str(client_deck_result.file_path)
+                    deck_files[client_deck_result.manifest_path.name] = str(client_deck_result.manifest_path)
+                except Exception as exc:  # noqa: BLE001
+                    logger.exception("Client Kickoff Deck generation failed: %s", exc)
+                    deck_errors.append(f"Client Kickoff Deck failed: {exc}")
+                    deck_notes.append(f"Client Kickoff Deck failed: {exc}")
+
+            any_blocked = slides_blocked or client_deck_blocked
+            if not deck_files and any_blocked and not deck_errors:
+                _set_artifact("deck", ArtifactState(status="blocked", notes=deck_notes))
+            elif not deck_files and deck_errors:
+                _set_artifact("deck", ArtifactState(status="failed", notes=deck_notes))
+            elif deck_errors or any_blocked:
+                _set_artifact(
+                    "deck",
+                    ArtifactState(
+                        status="complete",
+                        files=deck_files,
+                        notes=deck_notes,
+                        risk_flag="partial_failure" if deck_errors else "blocked_partial",
+                    ),
+                )
+            else:
+                _set_artifact("deck", ArtifactState(status="complete", files=deck_files))
+        else:
+            _set_artifact(
+                "deck",
+                ArtifactState(
+                    status="skipped",
+                    notes=["Deck was not selected for generation."],
+                ),
+            )
 
         if outputs.scope_baseline:
             progress("generating", "Scope Baseline")
             logger.info("Exporting Scope Baseline document to %s", out_path)
-            scope_baseline_result = export_scope_baseline(baseline, out_path, llm_client=self.llm_client)
-            written_paths.append(scope_baseline_result.file_path)
+            _set_artifact("scope_baseline", ArtifactState(status="running"))
+            try:
+                scope_baseline_result = export_scope_baseline(baseline, out_path, llm_client=self.llm_client)
+                written_paths.append(scope_baseline_result.file_path)
+                _set_artifact(
+                    "scope_baseline",
+                    ArtifactState(
+                        status="complete",
+                        files={scope_baseline_result.file_path.name: str(scope_baseline_result.file_path)},
+                    ),
+                )
+            except ScopeBaselineCritiqueError as exc:
+                logger.warning(
+                    "Scope Baseline self-critique blocked generation (%d attempt(s)): %s",
+                    exc.attempts,
+                    "; ".join(exc.escalation_notes),
+                )
+                attempts = getattr(exc, "attempts", 0) or 0
+                notes = list(getattr(exc, "escalation_notes", None) or [])
+                retry_word = "retry" if attempts == 1 else "retries"
+                attempt_suffix = f" after {attempts} Table 5 {retry_word}" if attempts > 0 else ""
+                header = f"Scope Baseline generation blocked by self-critique{attempt_suffix}:"
+                body = f"{header}\n" + "\n".join(f"- {n}" for n in notes) if notes else f"{header}\n- {exc}"
+                formatted = (
+                    f"{body}\n\n"
+                    "Action required: review the finding(s) above. For deterministic Table 1–4 or document "
+                    "parity errors, fix the underlying baseline facts (or template) before regenerating. "
+                    "For Table 5 LLM errors, retry generation once the issue is resolved."
+                )
+                _set_artifact("scope_baseline", ArtifactState(status="failed", notes=[formatted]))
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("Scope Baseline generation failed: %s", exc)
+                _set_artifact("scope_baseline", ArtifactState(status="failed", notes=[str(exc)]))
+        else:
+            _set_artifact(
+                "scope_baseline",
+                ArtifactState(
+                    status="skipped",
+                    notes=["Scope Baseline was not selected for generation."],
+                ),
+            )
 
         # 5. Build (but do not print) the CLI telemetry summary (HTL-16 Group 3: the
         # orchestrator itself prints nothing; main.py takes this returned text and prints it).
@@ -733,6 +916,7 @@ class StartupKitController:
             summary_text=summary_text,
             fallback_domains=fallback_domains,
             primary_provider=primary_provider,
+            artifacts=artifacts,
         )
 
     def run_reingest(

@@ -13,7 +13,7 @@ import shutil
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from src.core.interfaces import ReviewStorage
 from src.core.models import ReviewRun, ReviewRunSummary
@@ -136,6 +136,7 @@ class LocalReviewStorage(ReviewStorage):
             validation_report=validation_report,
             outputs=status.get("outputs"),
             escalation_notes=status.get("escalation_notes"),
+            artifacts=status.get("artifacts"),
         )
 
     def list_runs(self, state: Optional[str] = None, include_archived: bool = True) -> List[ReviewRunSummary]:
@@ -261,3 +262,16 @@ class LocalReviewStorage(ReviewStorage):
             return {}
         ignored = {"baseline.json", "status.json", "validation_report.json", "review_audit.json"}
         return {p.name: str(p) for p in run_dir.iterdir() if p.is_file() and p.name not in ignored}
+
+    def update_artifact_state(self, run_id: str, artifact_key: str, artifact_state: Dict[str, Any]) -> None:
+        status_path = self._status_path(run_id)
+        if not status_path.exists():
+            raise FileNotFoundError(f"Run {run_id!r} not found in {self.base_dir}")
+        with _UPDATE_LOCK:
+            status_data = self._read_json(status_path)
+            artifacts = status_data.get("artifacts")
+            if not isinstance(artifacts, dict):
+                artifacts = {}
+            artifacts[artifact_key] = artifact_state
+            status_data["artifacts"] = artifacts
+            self._write_json(status_path, status_data)

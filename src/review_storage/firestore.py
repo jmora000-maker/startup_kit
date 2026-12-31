@@ -150,6 +150,7 @@ class FirestoreReviewStorage(ReviewStorage):
         generation_started_at = self._parse_timestamp(doc.get("generation_started_at"))
         outputs = doc.get("outputs")
         escalation_notes = doc.get("escalation_notes")
+        artifacts = doc.get("artifacts")
         archived = doc.get("archived", False)
 
         return ReviewRun(
@@ -163,6 +164,7 @@ class FirestoreReviewStorage(ReviewStorage):
             validation_report=validation_report,
             outputs=outputs,
             escalation_notes=escalation_notes,
+            artifacts=artifacts,
         )
 
     def list_runs(self, state: Optional[str] = None, include_archived: bool = True) -> List[ReviewRunSummary]:
@@ -322,3 +324,10 @@ class FirestoreReviewStorage(ReviewStorage):
             bucket_name=self.bucket_name,
         )
         return {Path(b).name: b for b in blob_names}
+
+    def update_artifact_state(self, run_id: str, artifact_key: str, artifact_state: Dict[str, Any]) -> None:
+        doc_ref = self.client.collection("runs").document(run_id)
+        doc_ref.update({
+            f"artifacts.{artifact_key}": artifact_state,
+            "updated_at": firestore.SERVER_TIMESTAMP,
+        })

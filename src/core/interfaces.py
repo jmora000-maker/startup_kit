@@ -166,3 +166,7 @@ class ReviewStorage(ABC):
     def list_generated_files(self, run_id: str) -> Dict[str, str]:
         """Return a mapping of {filename: reference} for all generated files for a run."""
         return {}
+
+    def update_artifact_state(self, run_id: str, artifact_key: str, artifact_state: Dict[str, Any]) -> None:
+        """Persist per-artifact status, notes, risk_flag, files, and updated_at (ARCH-02)."""
+        pass

@@ -2,7 +2,7 @@
 
 import re
 from datetime import date, datetime
-from typing import List, Optional, Literal, Dict, Any, Union, Annotated
+from typing import List, Optional, Literal, Dict, Any, Tuple, Union, Annotated
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict, model_validator, BeforeValidator, field_validator
 from src.core.pdf_models import PDFDocumentMetadata, PDFPageMetadata
@@ -796,6 +796,20 @@ class StartupKitBaseline(BaseModel):
     segregation_of_duties_verified: bool = True
 
 
+ArtifactStatus = Literal["pending", "running", "complete", "blocked", "failed", "skipped"]
+
+ARTIFACT_KEYS: Tuple[str, ...] = ("scope_baseline", "schedule", "raid_log", "deck")
+
+
+class ArtifactState(BaseModel):
+    """Per-artifact generation status, notes, risk flag, and file references (ARCH-02)."""
+    status: ArtifactStatus = "pending"
+    notes: List[str] = Field(default_factory=list)
+    risk_flag: Optional[str] = Field(default=None)
+    files: Dict[str, str] = Field(default_factory=dict)
+    updated_at: Optional[datetime] = Field(default=None)
+
+
 class ReviewRunSummary(BaseModel):
     """One review_queue/{run_id}/ entry's listing fields (HTL-03, HTL-13): enough for list_runs
     to group and order runs without reading each run's full baseline/validation_report."""
@@ -815,6 +829,7 @@ class ReviewRun(ReviewRunSummary):
     validation_report: Dict[str, Any]
     outputs: Optional[Dict[str, bool]] = Field(default=None)
     escalation_notes: Optional[List[str]] = Field(default=None)
+    artifacts: Optional[Dict[str, ArtifactState]] = Field(default=None)
 
 
 # Intermediate domain extraction schemas for multi-pass LLM prompts
