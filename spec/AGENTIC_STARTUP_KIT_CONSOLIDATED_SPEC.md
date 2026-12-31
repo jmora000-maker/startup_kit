@@ -155,6 +155,12 @@ Confirmed on investigation: Anthropic **is** the real default (`LangChainLLMClie
 - Add a visible marker (returned value, log line, or field on the result) stating which provider a given LLM call actually used — including whether it matches the real configured default or is an explicit override — so a verification run can’t be silently non-representative of production again.
 - Investigate whether any other call site already assumes `config.default_provider` works today (i.e., may have been silently broken by the typo) and report back before changing anything.
 
+## UX-01: Fact Review’s “Generate” needs live progress feedback (status log + spinner)
+
+**Status: Pending.** Flagged 2026-12-31 during UAT: clicking “Generate” on the Fact Review page gives no feedback while generation runs, which now takes long enough (especially with SCH-07’s per-deliverable LLM task planning added) that it reads as hung. The Generate/Re-ingest page already has some status display; Fact Review’s approval flow does not, or not a live one.
+
+**Scope:** `StartupKitController.generate_from_baseline()` already exposes both `on_progress` (stage-level) and `on_artifact_update` (ARCH-02’s per-artifact `ArtifactState` callback) hooks. Wire Fact Review’s generation call to both, rendering a live-updating Streamlit status display (e.g. `st.status()`/`st.spinner()` driven by these callbacks) showing which stage/artifact is currently running, consistent with ARCH-02’s per-artifact cards on the completion screen — this should reuse those hooks rather than build a new progress mechanism from scratch. Investigate first whether Generate/Re-ingest’s existing status display already does this correctly and can be reused/mirrored, or whether it has the same gap.
+
 ## Agent spec: Resolver
 
 | ID | Requirement | Status | Test |
