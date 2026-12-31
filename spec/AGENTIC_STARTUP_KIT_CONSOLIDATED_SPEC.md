@@ -216,6 +216,21 @@ Could not verify independently whether `2026-12-28` appears in the other two sou
 
 **Not yet done:** full `pytest` suite and live re-run against the real production PDF were not run in Junie’s environment (missing `googleapiclient`, PDF not in workspace) — verified instead via an equivalent local fixture. Recommended next step: redeploy and re-run the same real UAT document one more time to get final live confirmation that DEL-18 now succeeds with zero milestones bound to the real Estimated Completion Date, closing the loop with the same rigor as UX-01’s live check.
 
+## DLV-01: Deliverable identity must come from the SOW’s own named/authorized deliverable list — never invented at Exhibit A’s granular Work Output item granularity
+
+**Status: Pending.** Raised 2026-12-31, directly motivated by the Resolver’s INV-39 escalation on this same live UAT re-run (same SOW as MDL-01): *“escalated without retry (not a single-field target). Deliverable count (4) does not match SOW Work Output item count (20). SOW has 20 distinct work output items in catalogue; check for consolidated or missing deliverables.”*
+
+**Evidence — two Cloud Run logs from the same pipeline, before and after the MDL-01 deploy, show a real change in deliverable-extraction granularity (not run-to-run noise):**
+
+- **Pre-MDL-01-deploy run (22:08–22:16):** `src.generators.pmo_workbook.task_planning` ran SCH-07 as 20 separate top-level deliverables, `DEL-01` through `DEL-20`, each individually mapped to a milestone (`M1`/`M2`) — one deliverable per Exhibit A Work Output bullet item. This is the same run where `DEL-18` (“Estimated Timeline, Team Size and Effort”, M1) hit the `missing_dates` failure MDL-01 fixed.
+- **Post-MDL-01-deploy run (23:08–23:13):** SCH-07 ran only 4 top-level deliverables, `DEL-01` through `DEL-04`, all bound to `MS-TBC`, confirmed directly in the downloaded workbook (WBS sheet): `DEL-01` = “Product Definition Package”, `DEL-02` = “UX Direction”, `DEL-03` = “Technical Vision and Architecture Proposal”, `DEL-04` = “MVP Phase Plan and Roadmap” — each referencing its own subset of `WO-01`...`WO-20` as linked sub-items/tasks underneath it (e.g. DEL-01 → WO-01..WO-05).
+
+**The SOW baseline doc itself settles which granularity is correct.** Its “Authorized Deliverables & Work Streams” section names exactly 4 deliverables verbatim — `DEL-01: Product Definition Package`, `DEL-02: UX Direction`, `DEL-03: Technical Vision and Architecture Proposal`, `DEL-04: MVP Phase Plan and Roadmap` — matching the *post*-deploy run exactly. Exhibit A’s 20 Work Output bullet items (§3.1–3.4) are acceptance-criteria detail underneath those 4 named deliverables, not separate contractual deliverables in their own right.
+
+**Principle (mirrors MDL-01’s shape, one level down the hierarchy):** a deliverable’s identity and count must come from the SOW’s own explicitly named/authorized deliverable list (here: 4, from “Authorized Deliverables & Work Streams”) — never invented or decomposed at the granularity of Exhibit A’s Work Output catalogue. Catalogue items (WO-xx) are sub-items/tasks/acceptance-criteria that belong *under* a named deliverable; they are never themselves top-level deliverables. The pre-deploy run’s 20-deliverable structure was this same class of fabrication bug as MDL-01’s milestone fabrication — inventing top-level contractual units at a sub-item’s granularity — just one level lower (deliverables instead of milestones).
+
+**User decision (2026-12-31):** log and pursue this principle as stated. Needs its own investigation before an implementation prompt — likely the `DeliverablesDomainExtractor`/its prompt (parallel to `MilestonesDomainExtractor`/`MILESTONES_PROMPT` in MDL-01), to confirm whether it already has access to the SOW’s “Authorized Deliverables” section text and why it sometimes decomposes to Work-Output-item granularity instead of binding to the named list. Not yet actionable — no investigation prompt sent.
+
 ## Agent spec: Resolver
 
 | ID | Requirement | Status | Test |
