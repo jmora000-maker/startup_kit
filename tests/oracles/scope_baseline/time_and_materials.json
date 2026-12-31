@@ -23,7 +23,7 @@
     {
       "dimension": "Delivery Model & Service Boundaries",
       "authorized_work": "Delivery structured under Toptal Talent Team (Agile/Milestone Hybrid). Team effort is governed by agreed work package prioritization and authorized weekly capacity allocations. Services encompass contracted technical execution, structured advisory/assessment, and delivery coordination.",
-      "excluded_scope": "24/7 on-call production operations, unapproved staffing additions, off-hours support outside authorized burn envelopes, and delivery efforts exceeding agreed Not-to-Exceed (NTE) thresholds."
+      "excluded_scope": "Ongoing on-call production operations, unapproved staffing additions, off-hours support outside authorized burn envelopes, and delivery efforts exceeding agreed Not-to-Exceed (NTE) thresholds."
     },
     {
       "dimension": "Operating Assumptions & Dependencies",
@@ -78,14 +78,14 @@
     {
       "control_dimension": "Service Depth & Delivery Boundaries",
       "governing_rule": "Team provides technical execution, domain assessment, and delivery advisory within authorized weekly capacity.",
-      "boundary_violation_trigger": "Requests for 24/7 incident management or unbudgeted off-hours standby.",
+      "boundary_violation_trigger": "Requests for round-the-clock incident management or unbudgeted off-hours standby.",
       "commercial_control_route": "Delivery Manager enforces standard working hours policy and proposes formal on-call rate structure if required."
     },
     {
       "control_dimension": "Effort Burn & NTE Ceilings",
       "governing_rule": "Weekly hours are capped at contracted allocations; total spend is strictly bounded by contractual NTE ceiling.",
-      "boundary_violation_trigger": "Burn rate exceeds weekly allocation by >10% or total project spend reaches 80% NTE threshold.",
-      "commercial_control_route": "PMO Lead delivers monthly burn forecast and submits formal NTE Increase Amendment prior to budget exhaustion."
+      "boundary_violation_trigger": "Budget burn rate exceeding authorized weekly cap",
+      "commercial_control_route": "PMO Lead delivers periodic burn forecast and submits formal NTE Increase Amendment prior to budget exhaustion."
     },
     {
       "control_dimension": "Core Dependency Health",

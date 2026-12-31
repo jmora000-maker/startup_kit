@@ -756,12 +756,12 @@ class BaselineAggregator:
                 approved_work_rule="Approved work is strictly defined by SOW deliverables. Any out-of-scope tasks require formal Change Order.",
                 non_approved_work_rule="Zero execution of out-of-scope requests without executed Change Order.",
                 work_at_risk_rule="Work-at-risk strictly forbidden on Fixed Bid without written PMO Lead and Director sign-off.",
-                change_control_trigger="Any requirement change, client delay > 3 days, or deliverable rework exceeding standard window.",
+                change_control_trigger="Material scope shift, timeline variance beyond agreed threshold, or deliverable rework exceeding standard window.",
                 change_order_route="PMO Lead leads -> DM aligns client -> Client approves -> Contracting issues change order.",
                 budget_baseline="[CONFIRMATION REQUIRED - CONTRACT FIXED PRICE]",
                 variance_indicator="Green (<5% scope variance)",
                 margin_risk_indicator="Medium" if charter.governance_tier == "Elevated" else "Low",
-                escalation_threshold="Milestone slip > 3 days or client acceptance rejection."
+                escalation_threshold="Milestone slip beyond agreed threshold or client acceptance rejection."
             )
         else:
             commercial_guardrails = CommercialGuardrail(
@@ -772,12 +772,12 @@ class BaselineAggregator:
                 approved_work_rule="Work executed according to prioritized backlog agreed in weekly check-ins.",
                 non_approved_work_rule="Tasks exceeding agreed monthly burn ceiling require client written authorization.",
                 work_at_risk_rule="Work-at-risk requires PMO Lead confirmation if PO or budget ceiling is exhausted.",
-                change_control_trigger="Budget burndown exceeding forecast by >10% or scope change requiring talent roster adjustments.",
+                change_control_trigger="Budget burndown exceeding authorized forecast or scope change requiring talent roster adjustments.",
                 change_order_route="PMO Lead leads -> DM aligns client -> Client approves -> Contracting issues change order.",
                 budget_baseline=f"${250000:,} USD Budget Cap" if (charter.delivery_manager and "UNASSIGNED" not in charter.delivery_manager and charter.talent_pm and "UNASSIGNED" not in charter.talent_pm) else "[CONFIRMATION REQUIRED - T&M BUDGET CAP]",
                 variance_indicator="Green (<5% variance)",
                 margin_risk_indicator="Low",
-                escalation_threshold="Burn rate variance > 10% or client dependency blocker > 2 days."
+                escalation_threshold="Burn rate exceeding authorized weekly allocation or client dependency blocker persisting beyond agreed turnaround window."
             )
 
         # 13. Build Talent Onboarding Record (Layer 3)

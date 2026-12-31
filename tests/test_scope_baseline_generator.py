@@ -314,7 +314,7 @@ def test_bas04_single_contract_variant_per_run(contract_type: str, expected_slug
         ],
         "Programmatic": [
             "flat weekly retainer fees per active sprint cycle",
-            "at least 2 sprints of Definition-of-Ready backlog",
+            "a sufficient buffer of Definition-of-Ready backlog",
             "Client PO decides; Product Manager confirms capacity; zero CO required.",
         ],
     }
@@ -641,3 +641,126 @@ def test_htl_114_accepts_identifies_verb_and_rejects_wrong_role():
         label="Table 5 'Dependency Impact' resolution_and_governance",
     )
     assert any(f.check_id == "HTL-114" and "delivery manager" in f.message.lower() for f in unrouted_findings)
+
+
+def test_bas10_validate_commercial_guardrails_preserves_compliant_and_sanitizes_banned():
+    """BAS-10 / CHK-06: validate_commercial_guardrails preserves compliant Fixed Bid text and sanitizes only banned/empty fields."""
+    from src.llm.validation import validate_commercial_guardrails
+
+    real_trigger = (
+        "A Change Order is required for any change to scope, deliverables, acceptance criteria, "
+        "schedule, fees, resources or assumptions, including work beyond December 31, 2026."
+    )
+    real_escalation = "Escalate to PMO Lead and Director upon milestone acceptance rejection or unapproved scope request."
+    cg = CommercialGuardrail(
+        contract_type_implication="Fixed-price milestone engagement covering Smart Home Mobile App.",
+        billing_consumption_assumption="Milestone invoice issued after signed Deliverable Acceptance Form.",
+        staffing_assumption="Dedicated engineering squad assigned for the engagement term.",
+        commercial_exposure_note="Rework on rejected deliverables is performed at no additional fee.",
+        approved_work_rule="Only SOW Deliverables DEL-01 through DEL-16 are authorized.",
+        non_approved_work_rule="No out-of-scope work without a countersigned Change Order.",
+        work_at_risk_rule="Work after December 31, 2026 requires a new agreement or Change Order.",
+        change_control_trigger=real_trigger,
+        change_order_route="Prepare on standard template and obtain signatures from both parties.",
+        budget_baseline="Total fixed price $150,000 USD payable per milestone.",
+        variance_indicator="Burn rate variance > 10% against monthly cap",  # BANNED: burn rate, 10%
+        margin_risk_indicator="Medium",
+        escalation_threshold=real_escalation,
+    )
+    baseline = StartupKitBaseline(
+        project_name="Smart Home Mobile",
+        contract_type="Fixed Bid",
+        commercial_guardrails=cg,
+    )
+    findings = []
+    validate_commercial_guardrails(baseline, findings)
+
+    # Compliant extracted fields preserved verbatim
+    assert cg.change_control_trigger == real_trigger
+    assert cg.escalation_threshold == real_escalation
+    assert cg.approved_work_rule == "Only SOW Deliverables DEL-01 through DEL-16 are authorized."
+    assert cg.budget_baseline == "Total fixed price $150,000 USD payable per milestone."
+    assert cg.margin_risk_indicator == "Medium"
+    assert "client delay > 3 days" not in cg.change_control_trigger.lower()
+    assert "milestone slip > 3 days" not in cg.escalation_threshold.lower()
+
+    # Only the banned field was sanitized, with a CHK-06 repaired finding
+    assert cg.variance_indicator == "Milestone acceptance gating without unapproved change orders."
+    assert len(findings) == 1
+    assert findings[0].invariant_id == "CHK-06"
+    assert findings[0].severity == "repaired"
+    assert "variance_indicator" in findings[0].message
+
+    # Empty fields receive non-numeric Fixed Bid defaults (no fabricated > 3 days)
+    empty_cg = CommercialGuardrail(
+        contract_type_implication="",
+        change_control_trigger="",
+        escalation_threshold="",
+        margin_risk_indicator="",
+    )
+    empty_baseline = StartupKitBaseline(
+        project_name="Empty Guardrails",
+        contract_type="Fixed Bid",
+        commercial_guardrails=empty_cg,
+    )
+    empty_findings = []
+    validate_commercial_guardrails(empty_baseline, empty_findings)
+    # Default CommercialGuardrail().variance_indicator contains '5%' so it is repaired cleanly
+    assert all(f.severity == "repaired" and f.invariant_id == "CHK-06" for f in empty_findings)
+    assert empty_cg.change_control_trigger != ""
+    assert "3 days" not in empty_cg.change_control_trigger
+    assert "3 days" not in empty_cg.escalation_threshold
+    assert empty_cg.margin_risk_indicator == "Low"
+
+
+def test_bas10_tm_table3_wires_escalation_threshold_with_non_numeric_fallback():
+    """BAS-10: Table 3 T&M Effort Burn & NTE Ceilings reads baseline.commercial_guardrails.escalation_threshold."""
+    from src.generators.scope_baseline.templates import build_table3_decision_rules_rows
+
+    # 1. Populated escalation_threshold is wired through verbatim
+    custom_threshold = "Escalate when spend reaches the contractual notice cap defined in SOW Section 4.2."
+    b_pop = _create_sample_baseline("Time and Materials")
+    b_pop.commercial_guardrails.escalation_threshold = custom_threshold
+    t3_pop = {r.control_dimension: r for r in build_table3_decision_rules_rows(b_pop, "Time and Materials")}
+    assert t3_pop["Effort Burn & NTE Ceilings"].boundary_violation_trigger == custom_threshold
+
+    # 2. Empty or [CONFIRMATION...] falls back to non-numeric language
+    for raw in ("", "   ", "[CONFIRMATION REQUIRED]"):
+        b_empty = _create_sample_baseline("Time and Materials")
+        b_empty.commercial_guardrails.escalation_threshold = raw
+        t3_empty = {r.control_dimension: r for r in build_table3_decision_rules_rows(b_empty, "Time and Materials")}
+        trig = t3_empty["Effort Burn & NTE Ceilings"].boundary_violation_trigger
+        assert "NTE" in trig
+        assert ">10%" not in trig
+        assert "80%" not in trig
+
+
+@pytest.mark.parametrize("variant", ["Fixed Bid", "Time and Materials", "Programmatic"])
+def test_bas10_no_unsourced_boilerplate_across_variants(variant: str):
+    """BAS-10: Default Scope Baseline tables and Table 5 prompt contain none of the stripped unsourced literals."""
+    from src.generators.scope_baseline.builder import COMMERCIAL_FRAMING_RULES
+
+    baseline = _create_sample_baseline(variant)
+    # Use default guardrails (no custom injected percentages)
+    baseline.commercial_guardrails = CommercialGuardrail()
+    doc_model = build_scope_baseline_document(baseline, llm_client=None)
+
+    all_text_parts = [COMMERCIAL_FRAMING_RULES[variant]]
+    # Check template-generated rows (skip Table 1 Rows 1-3/5 which echo fixture input strings like exclusions)
+    for idx in (3, 5):
+        r = doc_model.table1_summary[idx]
+        all_text_parts.extend([r.dimension, r.authorized_work, r.excluded_scope])
+    for r in doc_model.table2_change_matrix:
+        all_text_parts.extend([r.classification, r.trigger_condition, r.governance_action, r.commercial_impact])
+    for r in doc_model.table3_decision_rules:
+        all_text_parts.extend([r.control_dimension, r.governing_rule, r.boundary_violation_trigger, r.commercial_control_route])
+    for r in doc_model.table4_classification_guide:
+        all_text_parts.extend([r.classification, r.operational_characteristics, r.budget_milestone_impact, r.approval_pathway])
+    for e in doc_model.table5_examples:
+        all_text_parts.extend([e.classification, e.scenario_description, e.analysis, e.resolution_and_governance])
+    combined = "\n".join(all_text_parts)
+
+    for forbidden in ("24/7", "2 sprints", "80% NTE", ">10%", "monthly burn forecast", "> 5 days", "client delay > 3 days"):
+        assert forbidden.lower() not in combined.lower(), (
+            f"Found stripped unsourced boilerplate {forbidden!r} in {variant} Scope Baseline"
+        )

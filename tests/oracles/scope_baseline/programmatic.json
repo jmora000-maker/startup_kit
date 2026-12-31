@@ -23,7 +23,7 @@
     {
       "dimension": "Delivery Model & Service Boundaries",
       "authorized_work": "Delivery structured under Toptal Talent Team (Agile Sprints). Team execution is governed by agile sprint cadences and prioritized sprint backlog commitments within contracted weekly capacity allocations. Services include sprint planning, backlog delivery, continuous engineering, and sprint demo acceptance.",
-      "excluded_scope": "24/7 on-call production support, ad-hoc scope expansion outside sprint grooming, and team effort exceeding agreed weekly capacity allocations."
+      "excluded_scope": "Ongoing on-call production support, ad-hoc scope expansion outside sprint grooming, and team effort exceeding agreed weekly capacity allocations."
     },
     {
       "dimension": "Operating Assumptions & Dependencies",
@@ -57,7 +57,7 @@
     },
     {
       "classification": "Dependency Impact",
-      "trigger_condition": "Client fails to maintain at least 2 sprints of Definition-of-Ready backlog or delays critical dependency inputs, risking team idle time.",
+      "trigger_condition": "Client fails to maintain a sufficient buffer of Definition-of-Ready backlog per the agreed cadence or delays critical dependency inputs, risking team idle time.",
       "governance_action": "Product Manager triggers blocker and pivots team to secondary backlog tasks; routed to Delivery Manager and PMO Lead to align client on stand-down or capacity throttle.",
       "commercial_impact": "Capacity redirected to protect sprint velocity; unblocked backlog required to prevent team stand-down or commercial adjustment."
     }
@@ -89,8 +89,8 @@
     },
     {
       "control_dimension": "Core Dependency Health",
-      "governing_rule": "Client PO maintains a continuously-ready backlog (>= 2 sprints of Definition-of-Ready stories) and timely reviews.",
-      "boundary_violation_trigger": "Ready backlog drops below 2 sprints or client dependency delays block active sprint execution.",
+      "governing_rule": "Client PO maintains a continuously-ready backlog of Definition-of-Ready stories and timely reviews.",
+      "boundary_violation_trigger": "Ready backlog falls below the agreed buffer or client dependency delays block active sprint execution.",
       "commercial_control_route": "Product Manager pivots team; Delivery Manager and PMO Lead issue dependency notice and initiate stand-down if blocker persists beyond agreed turnaround window."
     }
   ],
@@ -115,7 +115,7 @@
     },
     {
       "classification": "Dependency Impact",
-      "operational_characteristics": "Client fails to provide >= 2 sprints ready backlog or delays prerequisites.",
+      "operational_characteristics": "Client fails to maintain a sufficient ready backlog or delays prerequisites.",
       "budget_milestone_impact": "Team pivots; if idle, capacity throttled to protect commercial investment.",
       "approval_pathway": "Product Manager triggers; DM & PMO Lead agree standby / backlog relief."
     }
@@ -141,8 +141,8 @@
     },
     {
       "classification": "Dependency Impact",
-      "scenario_description": "The client fails to provide Definition-of-Ready user stories for the upcoming sprint, leaving less than 2 sprints of ready backlog for 'Sprint Backlog Features'.",
-      "analysis": "Breaches the core dependency to maintain >= 2 sprints of Definition-of-Ready backlog, creating immediate risk of idle team capacity.",
+      "scenario_description": "The client fails to provide Definition-of-Ready user stories for the upcoming sprint, leaving an insufficient buffer of ready backlog for 'Sprint Backlog Features'.",
+      "analysis": "Breaches the core dependency to maintain a sufficient buffer of Definition-of-Ready backlog, creating immediate risk of idle team capacity.",
       "resolution_and_governance": "Classified as Dependency Impact. Product Manager triggers blocker and pivots team to secondary technical debt tasks; routed to Delivery Manager and PMO Lead to issue dependency notice and enact stand-down protocol if unblocked work is exhausted."
     }
   ]

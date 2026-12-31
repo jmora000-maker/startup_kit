@@ -46,7 +46,7 @@ COMMERCIAL_FRAMING_RULES = {
     "Programmatic": (
         "Frame resolutions around flat weekly retainer fees, weekly team capacity ceiling, "
         "per-sprint backlog reprioritization (no Change Order required), and client "
-        "maintaining >= 2 sprints of ready backlog."
+        "maintaining a sufficient buffer of ready backlog."
     ),
 }
 

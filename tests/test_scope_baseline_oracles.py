@@ -365,9 +365,12 @@ def test_cross_table_conflicts_retryable_when_table5_at_fault():
     assert any(f.check_id == "CROSS-TABLE" and f.retryable and "Custom Reporting Portal" in f.message for f in fb_findings)
     assert any(f.check_id == "CROSS-TABLE" and f.retryable and "25%" in f.message for f in fb_findings)
 
-    # 2. Programmatic Table 5 contradicting Table 3's '>= 2 sprints' ready backlog threshold
+    # 2. Programmatic Table 5 contradicting an explicit Table 3 '>= 2 sprints' ready backlog threshold
     prog_baseline = _create_mock_baseline("Programmatic")
     prog_doc = scope_baseline.build_scope_baseline_document(prog_baseline, llm_client=None)
+    prog_doc.table3_decision_rules[-1].governing_rule = (
+        "Client PO maintains a continuously-ready backlog (>= 2 sprints of Definition-of-Ready stories) and timely reviews."
+    )
     prog_examples = [e.model_copy(deep=True) for e in prog_doc.table5_examples]
     prog_examples[3].analysis = "Breaches the dependency to maintain 1 sprint of ready backlog."
     prog_findings = scope_baseline.critique_table5_examples(

@@ -795,26 +795,57 @@ def validate_decision_owners(baseline: StartupKitBaseline, findings: List[Valida
                 dec.decision_owner = "Toptal"
 
 
+_FIXED_BID_BANNED_GUARDRAIL_TERMS = re.compile(
+    r"\b(?:burn(?:\s+rate)?|hourly|hours?|timesheets?|rate\s*cards?|nte|not[- ]to[- ]exceed|effort\s+(?:burn|variance|overrun|tracking))\b|\d+\s*%",
+    re.IGNORECASE,
+)
+
+_FIXED_BID_GUARDRAIL_DEFAULTS = {
+    "contract_type_implication": "Fixed Bid contract: Strict scope boundary controls, deliverable acceptance precision, and milestone contingency buffers are mandatory to protect margin [Standard PMO guardrail - confirm].",
+    "billing_consumption_assumption": "Invoicing tied strictly to formal client milestone acceptance sign-offs [Standard PMO guardrail - confirm].",
+    "staffing_assumption": "Fixed capacity and milestone staffing allocations; headcount increases require formal scope amendment [Standard PMO guardrail - confirm].",
+    "commercial_exposure_note": "Delivery delays directly erode project margin. Scope creep without Change Order is prohibited [Standard PMO guardrail - confirm].",
+    "approved_work_rule": "Approved work is strictly defined by SOW deliverables. Any out-of-scope tasks require formal Change Order.",
+    "non_approved_work_rule": "Zero execution of out-of-scope requests without executed Change Order.",
+    "work_at_risk_rule": "Work-at-risk strictly forbidden on Fixed Bid without written PMO Lead and Director sign-off.",
+    "change_control_trigger": "Material scope shift, timeline variance beyond agreed threshold, or deliverable criteria alteration.",
+    "change_order_route": "PMO Lead leads -> DM aligns client -> Client approves -> Contracting issues change order.",
+    "budget_baseline": "Fixed Bid commercial ceiling: milestone-based invoicing [Standard PMO guardrail - confirm].",
+    "variance_indicator": "Milestone acceptance gating without unapproved change orders.",
+    "escalation_threshold": "Milestone slip beyond agreed threshold or client acceptance rejection [Standard PMO guardrail - confirm].",
+}
+
+
 def validate_commercial_guardrails(baseline: StartupKitBaseline, findings: List[ValidationFinding]) -> None:
-    """CHK-06: Ensure Fixed Bid guardrails contain no burn/rate/effort/percentage words."""
+    """CHK-06: Preserve compliant Fixed Bid guardrails; sanitize only empty or banned T&M/burn/rate/effort/% fields."""
     cg = baseline.commercial_guardrails
     if not cg:
         return
 
     contract_type = baseline.contract_type or (baseline.charter.contract_type if baseline.charter else "Fixed Bid")
-    if contract_type == "Fixed Bid":
-        cg.contract_type_implication = "Fixed Bid contract: Strict scope boundary controls, deliverable acceptance precision, and milestone contingency buffers are mandatory to protect margin [Standard PMO guardrail - confirm]."
-        cg.billing_consumption_assumption = "Invoicing tied strictly to formal client milestone acceptance sign-offs [Standard PMO guardrail - confirm]."
-        cg.staffing_assumption = "Fixed capacity and sprint budget allocations; headcount increases require formal scope amendment [Standard PMO guardrail - confirm]."
-        cg.commercial_exposure_note = "Delivery delays directly erode project margin. Scope creep without Change Order is prohibited [Standard PMO guardrail - confirm]."
-        cg.approved_work_rule = "Approved work is strictly defined by SOW deliverables. Any out-of-scope tasks require formal Change Order."
-        cg.non_approved_work_rule = "Zero execution of out-of-scope requests without executed Change Order."
-        cg.work_at_risk_rule = "Work-at-risk strictly forbidden on Fixed Bid without written PMO Lead and Director sign-off."
-        cg.change_control_trigger = "Any requirement change, client delay > 3 days, or deliverable rework exceeding standard window."
-        cg.budget_baseline = "Fixed Bid commercial ceiling: milestone-based invoicing [Standard PMO guardrail - confirm]."
-        cg.variance_indicator = "Milestone acceptance gating without unapproved change orders."
+    if contract_type != "Fixed Bid":
+        return
+
+    for field_name, default_value in _FIXED_BID_GUARDRAIL_DEFAULTS.items():
+        current = (getattr(cg, field_name, "") or "").strip()
+        if not current:
+            setattr(cg, field_name, default_value)
+            continue
+        match = _FIXED_BID_BANNED_GUARDRAIL_TERMS.search(current)
+        if match:
+            setattr(cg, field_name, default_value)
+            findings.append(
+                ValidationFinding(
+                    invariant_id="CHK-06",
+                    severity="repaired",
+                    message=(
+                        f"Sanitized Fixed Bid commercial_guardrails.{field_name} because it contained "
+                        f"banned T&M/burn/rate/effort/percentage term '{match.group(0)}'."
+                    ),
+                )
+            )
+    if not (cg.margin_risk_indicator or "").strip():
         cg.margin_risk_indicator = "Low"
-        cg.escalation_threshold = "Milestone slip > 3 days or client acceptance rejection [Standard PMO guardrail - confirm]."
 
 
 def validate_deliverable_work_output_count(baseline: StartupKitBaseline, findings: List[ValidationFinding]) -> None:

@@ -576,12 +576,12 @@ class CommercialGuardrail(BaseModel):
     approved_work_rule: str = "Only authorized project scope and approved Change Orders are authorized for execution."
     non_approved_work_rule: str = "No out-of-scope tasks shall be performed without written Change Order."
     work_at_risk_rule: str = "Work-at-risk requires written PMO Lead approval and executive exception sign-off."
-    change_control_trigger: str = "Material scope shift, timeline variance > 5 days, or budget variance > 10%"
+    change_control_trigger: str = "Material scope shift, timeline variance beyond agreed threshold, or deliverable criteria alteration"
     change_order_route: str = "PMO Lead leads -> DM aligns client -> Client approves -> Contracting issues change order"
     budget_baseline: str = "[CONFIRMATION REQUIRED]"
     variance_indicator: str = "Green (<5% variance)"
     margin_risk_indicator: str = "Low"
-    escalation_threshold: str = "Budget burn rate exceeding weekly cap by >10%"
+    escalation_threshold: str = "Budget burn rate exceeding authorized weekly cap"
 
 
 class TalentMember(BaseModel):

@@ -166,15 +166,15 @@ def test_htl_115_scope_baseline_programmatic_governance():
     # Expansion: Product Manager triggers event
     assert "Product Manager triggers event" in t2_map["Expansion"].governance_action
     assert "routed to Delivery Manager and PMO Lead" in t2_map["Expansion"].governance_action
-    # Dependency Impact: Product Manager triggers blocker (>= 2 sprints ready backlog)
+    # Dependency Impact: Product Manager triggers blocker (sufficient ready backlog)
     assert "Product Manager triggers blocker" in t2_map["Dependency Impact"].governance_action
-    assert "at least 2 sprints of Definition-of-Ready backlog" in t2_map["Dependency Impact"].trigger_condition
+    assert "a sufficient buffer of Definition-of-Ready backlog" in t2_map["Dependency Impact"].trigger_condition
 
     # Table 3: Decision Rules
     t3_rows = build_table3_decision_rules_rows(baseline, variant)
     t3_map = {r.control_dimension: r for r in t3_rows}
     assert "Product Manager" in t3_map["Domain & Application Scope"].commercial_control_route
-    assert "2 sprints of Definition-of-Ready stories" in t3_map["Core Dependency Health"].governing_rule
+    assert "Definition-of-Ready stories" in t3_map["Core Dependency Health"].governing_rule
 
     # Table 4: Classification Guide and character budgets (<= 75 chars)
     t4_rows = build_table4_classification_guide_rows(baseline, variant)

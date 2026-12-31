@@ -152,7 +152,7 @@ def build_table1_summary_rows(baseline: StartupKitBaseline, variant: str) -> Lis
             "backlog commitments within contracted weekly capacity allocations. Services include sprint planning, backlog delivery, continuous engineering, and sprint demo acceptance."
         )
         excl_r4 = (
-            "24/7 on-call production support, ad-hoc scope expansion outside sprint grooming, "
+            "Ongoing on-call production support, ad-hoc scope expansion outside sprint grooming, "
             "and team effort exceeding agreed weekly capacity allocations."
         )
     else:
@@ -161,7 +161,7 @@ def build_table1_summary_rows(baseline: StartupKitBaseline, variant: str) -> Lis
             "weekly capacity allocations. Services encompass contracted technical execution, structured advisory/assessment, and delivery coordination."
         )
         excl_r4 = (
-            "24/7 on-call production operations, unapproved staffing additions, off-hours support outside authorized burn envelopes, "
+            "Ongoing on-call production operations, unapproved staffing additions, off-hours support outside authorized burn envelopes, "
             "and delivery efforts exceeding agreed Not-to-Exceed (NTE) thresholds."
         )
 
@@ -186,7 +186,7 @@ def build_table1_summary_rows(baseline: StartupKitBaseline, variant: str) -> Lis
     gov_tier = baseline.governance_tier or "Partnered"
     if is_fixed:
         approved_rule = guardrails.approved_work_rule if guardrails else "Only authorized project scope and approved Change Orders are authorized for execution."
-        change_trigger = guardrails.change_control_trigger if guardrails else "Material scope shift, timeline variance > 5 days, or deliverable criteria alteration."
+        change_trigger = guardrails.change_control_trigger if guardrails else "Material scope shift, timeline variance beyond agreed threshold, or deliverable criteria alteration."
         auth_r6 = (
             f"Governance Tier: {gov_tier}. {approved_rule} Billing is tied directly to formal deliverable and milestone acceptance. "
             f"Change trigger: {change_trigger}."
@@ -200,9 +200,17 @@ def build_table1_summary_rows(baseline: StartupKitBaseline, variant: str) -> Lis
             if (guardrails and guardrails.approved_work_rule and "timesheet" not in guardrails.approved_work_rule.lower())
             else "Only prioritized backlog items within contracted weekly team capacity are authorized for sprint execution."
         )
+        default_cg_trigger = type(guardrails).model_fields["change_control_trigger"].default if guardrails else ""
         change_trigger = (
             guardrails.change_control_trigger
-            if (guardrails and guardrails.change_control_trigger and "NTE" not in guardrails.change_control_trigger and "burn" not in guardrails.change_control_trigger.lower() and "budget variance" not in guardrails.change_control_trigger.lower())
+            if (
+                guardrails
+                and guardrails.change_control_trigger
+                and guardrails.change_control_trigger.strip() != default_cg_trigger
+                and "NTE" not in guardrails.change_control_trigger
+                and "burn" not in guardrails.change_control_trigger.lower()
+                and "budget variance" not in guardrails.change_control_trigger.lower()
+            )
             else "Scope shift requiring team composition or capacity adjustment, or roadmap redirection exceeding current velocity"
         )
         auth_r6 = (
@@ -214,7 +222,7 @@ def build_table1_summary_rows(baseline: StartupKitBaseline, variant: str) -> Lis
         )
     else:
         approved_rule = guardrails.approved_work_rule if guardrails else "Only authorized work packages and prioritized tasks within agreed weekly effort caps are authorized for execution."
-        change_trigger = guardrails.change_control_trigger if guardrails else "Burn rate exceeding weekly cap by >10% or scope addition requiring NTE increase."
+        change_trigger = guardrails.change_control_trigger if guardrails else "Burn rate exceeding authorized weekly cap or scope addition requiring NTE increase."
         auth_r6 = (
             f"Governance Tier: {gov_tier}. {approved_rule} Billing is based on approved timesheets and authorized effort burn. "
             f"Change trigger: {change_trigger}."
@@ -314,7 +322,7 @@ def build_table2_change_matrix_rows(baseline: StartupKitBaseline, variant: str) 
             ),
             ChangeDecisionMatrixRow(
                 classification="Dependency Impact",
-                trigger_condition="Client fails to maintain at least 2 sprints of Definition-of-Ready backlog or delays critical dependency inputs, risking team idle time.",
+                trigger_condition="Client fails to maintain a sufficient buffer of Definition-of-Ready backlog per the agreed cadence or delays critical dependency inputs, risking team idle time.",
                 governance_action="Product Manager triggers blocker and pivots team to secondary backlog tasks; routed to Delivery Manager and PMO Lead to align client on stand-down or capacity throttle.",
                 commercial_impact="Capacity redirected to protect sprint velocity; unblocked backlog required to prevent team stand-down or commercial adjustment.",
             ),
@@ -417,12 +425,22 @@ def build_table3_decision_rules_rows(baseline: StartupKitBaseline, variant: str)
             ),
             DecisionRuleControlRow(
                 control_dimension="Core Dependency Health",
-                governing_rule="Client PO maintains a continuously-ready backlog (>= 2 sprints of Definition-of-Ready stories) and timely reviews.",
-                boundary_violation_trigger="Ready backlog drops below 2 sprints or client dependency delays block active sprint execution.",
+                governing_rule="Client PO maintains a continuously-ready backlog of Definition-of-Ready stories and timely reviews.",
+                boundary_violation_trigger="Ready backlog falls below the agreed buffer or client dependency delays block active sprint execution.",
                 commercial_control_route="Product Manager pivots team; Delivery Manager and PMO Lead issue dependency notice and initiate stand-down if blocker persists beyond agreed turnaround window.",
             ),
         ]
     else:
+        raw_escalation = (
+            (baseline.commercial_guardrails.escalation_threshold or "").strip()
+            if baseline.commercial_guardrails
+            else ""
+        )
+        tm_escalation = (
+            raw_escalation
+            if (raw_escalation and not raw_escalation.startswith("[CONFIRMATION"))
+            else "Burn rate exceeds authorized weekly allocation or total project spend approaches the contractual NTE ceiling."
+        )
         return [
             DecisionRuleControlRow(
                 control_dimension="Deliverable Boundary",
@@ -439,14 +457,14 @@ def build_table3_decision_rules_rows(baseline: StartupKitBaseline, variant: str)
             DecisionRuleControlRow(
                 control_dimension="Service Depth & Delivery Boundaries",
                 governing_rule="Team provides technical execution, domain assessment, and delivery advisory within authorized weekly capacity.",
-                boundary_violation_trigger="Requests for 24/7 incident management or unbudgeted off-hours standby.",
+                boundary_violation_trigger="Requests for round-the-clock incident management or unbudgeted off-hours standby.",
                 commercial_control_route="Delivery Manager enforces standard working hours policy and proposes formal on-call rate structure if required.",
             ),
             DecisionRuleControlRow(
                 control_dimension="Effort Burn & NTE Ceilings",
                 governing_rule="Weekly hours are capped at contracted allocations; total spend is strictly bounded by contractual NTE ceiling.",
-                boundary_violation_trigger="Burn rate exceeds weekly allocation by >10% or total project spend reaches 80% NTE threshold.",
-                commercial_control_route="PMO Lead delivers monthly burn forecast and submits formal NTE Increase Amendment prior to budget exhaustion.",
+                boundary_violation_trigger=tm_escalation,
+                commercial_control_route="PMO Lead delivers periodic burn forecast and submits formal NTE Increase Amendment prior to budget exhaustion.",
             ),
             DecisionRuleControlRow(
                 control_dimension="Core Dependency Health",
@@ -508,7 +526,7 @@ def build_table4_classification_guide_rows(baseline: StartupKitBaseline, variant
             ),
             ClassificationGuideRow(
                 classification="Dependency Impact",
-                operational_characteristics="Client fails to provide >= 2 sprints ready backlog or delays prerequisites.",
+                operational_characteristics="Client fails to maintain a sufficient ready backlog or delays prerequisites.",
                 budget_milestone_impact="Team pivots; if idle, capacity throttled to protect commercial investment.",
                 approval_pathway="Product Manager triggers; DM & PMO Lead agree standby / backlog relief.",
             ),
@@ -601,8 +619,8 @@ def build_table5_fallback_examples(baseline: StartupKitBaseline, variant: str) -
             ),
             PracticalDecisionExample(
                 classification="Dependency Impact",
-                scenario_description=f"The client fails to provide Definition-of-Ready user stories for the upcoming sprint, leaving less than 2 sprints of ready backlog for '{deliv_name}'.",
-                analysis="Breaches the core dependency to maintain >= 2 sprints of Definition-of-Ready backlog, creating immediate risk of idle team capacity.",
+                scenario_description=f"The client fails to provide Definition-of-Ready user stories for the upcoming sprint, leaving an insufficient buffer of ready backlog for '{deliv_name}'.",
+                analysis="Breaches the core dependency to maintain a sufficient buffer of Definition-of-Ready backlog, creating immediate risk of idle team capacity.",
                 resolution_and_governance="Classified as Dependency Impact. Product Manager triggers blocker and pivots team to secondary technical debt tasks; routed to Delivery Manager and PMO Lead to issue dependency notice and enact stand-down protocol if unblocked work is exhausted.",
             ),
         ]
