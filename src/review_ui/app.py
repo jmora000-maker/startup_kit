@@ -391,38 +391,57 @@ def _render_fact_review_page() -> None:
 
     if is_generating and not is_fixture and run.state == "approved":
         gen_success = False
-        try:
-            references, run_result = review.generate_approved_run(selected_run_id, storage=storage)
-            st.session_state[f"fact_review::{selected_run_id}::generated_references"] = references
-            result_artifacts = getattr(run_result, "artifacts", None) or {}
-            failed_keys = [
-                k for k, v in result_artifacts.items()
-                if (v.get("status") if isinstance(v, dict) else getattr(v, "status", None)) == "failed"
-            ]
-            blocked_keys = [
-                k for k, v in result_artifacts.items()
-                if (v.get("status") if isinstance(v, dict) else getattr(v, "status", None)) == "blocked"
-            ]
-            if failed_keys or blocked_keys:
-                st.session_state["fact_review_flash_success"] = (
-                    f"Run {selected_run_id} finished with issues "
-                    f"(failed: {', '.join(failed_keys) or 'none'}; blocked: {', '.join(blocked_keys) or 'none'})."
+        with st.status("Starting...", expanded=True) as status_box:
+            last_stage = [None]
+            status_updater = generate_page.StageStatusUpdater(status_box, last_stage)
+            artifact_placeholder = st.empty()
+            live_artifacts = {}
+
+            def _on_artifact_update(artifact_key: str, state: Any) -> None:
+                live_artifacts[artifact_key] = state
+                artifact_status.render_live_artifact_statuses(live_artifacts, artifact_placeholder)
+
+            try:
+                references, run_result = review.generate_approved_run(
+                    selected_run_id,
+                    storage=storage,
+                    on_progress=status_updater.update,
+                    on_artifact_update=_on_artifact_update,
                 )
-            else:
-                st.session_state["fact_review_flash_success"] = f"Run {selected_run_id} documents generated successfully."
-            gen_success = True
-        except ScopeBaselineCritiqueError as exc:
-            logger.warning(
-                "Scope Baseline self-critique blocked run %s (%d attempt(s)): %s",
-                selected_run_id,
-                exc.attempts,
-                "; ".join(exc.escalation_notes),
-            )
-            st.error(review.format_scope_baseline_critique_error(exc))
-        except Exception as exc:  # noqa: BLE001
-            st.error(str(exc))
-        finally:
-            st.session_state[f"fact_review::{selected_run_id}::is_generating"] = False
+                st.session_state[f"fact_review::{selected_run_id}::generated_references"] = references
+                result_artifacts = getattr(run_result, "artifacts", None) or {}
+                failed_keys = [
+                    k for k, v in result_artifacts.items()
+                    if (v.get("status") if isinstance(v, dict) else getattr(v, "status", None)) == "failed"
+                ]
+                blocked_keys = [
+                    k for k, v in result_artifacts.items()
+                    if (v.get("status") if isinstance(v, dict) else getattr(v, "status", None)) == "blocked"
+                ]
+                if failed_keys or blocked_keys:
+                    status_updater.complete("Done (with issues)")
+                    st.session_state["fact_review_flash_success"] = (
+                        f"Run {selected_run_id} finished with issues "
+                        f"(failed: {', '.join(failed_keys) or 'none'}; blocked: {', '.join(blocked_keys) or 'none'})."
+                    )
+                else:
+                    status_updater.complete("Done")
+                    st.session_state["fact_review_flash_success"] = f"Run {selected_run_id} documents generated successfully."
+                gen_success = True
+            except ScopeBaselineCritiqueError as exc:
+                status_box.update(label="Generation blocked", state="error")
+                logger.warning(
+                    "Scope Baseline self-critique blocked run %s (%d attempt(s)): %s",
+                    selected_run_id,
+                    exc.attempts,
+                    "; ".join(exc.escalation_notes),
+                )
+                st.error(review.format_scope_baseline_critique_error(exc))
+            except Exception as exc:  # noqa: BLE001
+                status_box.update(label="Generation failed", state="error")
+                st.error(str(exc))
+            finally:
+                st.session_state[f"fact_review::{selected_run_id}::is_generating"] = False
         if gen_success:
             st.rerun()
 

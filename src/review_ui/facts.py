@@ -610,6 +610,7 @@ def generate_approved_run(
     outputs: Optional[Any] = None,
     start_date: Optional[date] = None,
     on_progress: Optional[Any] = None,
+    on_artifact_update: Optional[Any] = None,
 ) -> Tuple[Dict[str, str], Any]:
     """HTL-10: Resume generation from an approved run using its currently stored (corrected) baseline."""
     import tempfile
@@ -663,6 +664,8 @@ def generate_approved_run(
         )
         if hasattr(storage, "update_artifact_state"):
             storage.update_artifact_state(run_id, artifact_key, state_to_save)
+        if on_artifact_update is not None:
+            on_artifact_update(artifact_key, state)
 
     import inspect
     gen_kwargs: Dict[str, Any] = {

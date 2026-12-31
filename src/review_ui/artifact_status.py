@@ -121,6 +121,29 @@ def ordered_artifact_keys(artifacts: Dict[str, ArtifactState]) -> List[str]:
     return ordered + extras
 
 
+def render_live_artifact_statuses(
+    artifacts: Dict[str, Any],
+    container: Any,
+) -> None:
+    """Render live per-artifact status rows into a placeholder container without download buttons."""
+    normalized = normalize_artifacts(artifacts)
+    keys = ordered_artifact_keys(normalized)
+    if not keys:
+        return
+
+    import streamlit as st
+
+    with container.container() as body:
+        target = body if body is not None else st
+        for artifact_key in keys:
+            state = normalized[artifact_key]
+            display_name = ARTIFACT_DISPLAY_NAMES.get(
+                artifact_key, artifact_key.replace("_", " ").title()
+            )
+            badge = _STATUS_BADGES.get(state.status, state.status.upper())
+            target.markdown(f"- **{display_name}** — `{badge}`")
+
+
 def render_artifact_cards(
     artifacts: Dict[str, ArtifactState],
     *,
