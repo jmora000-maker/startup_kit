@@ -718,3 +718,238 @@ def test_res09_raid_items_due_date_retry_and_warning_logs(caplog):
     assert any("generated _FieldPatch for BAS-12 (raid_items[7].due_date)" in m and "2027-03-01" in m for m in messages)
     assert any("rejected due to BAS-12 fidelity regression" in m for m in messages)
     assert any("ACCEPTED for BAS-12 (raid_items[7].due_date)" in m for m in messages)
+
+
+def test_res10_cleared_raid_due_date_emits_info_note_and_drops_stale_warning():
+    """RES-10: clearing ungrounded RAID due dates to None emits INFO (auto-cleared) notes, while unresolved findings stay escalated once."""
+    from src.core.models import RiskAssumption
+    from src.llm.fidelity_audit import audit_extraction_fidelity
+
+    docs = [
+        ExtractedDocument(
+            file_path=Path("InnFACT_SOW.docx"),
+            file_name="InnFACT_SOW.docx",
+            file_type="docx",
+            text_content=(
+                "Statement of Work for InnFACT Product Discovery Phase. "
+                "The engagement begins on October 1, 2026 and runs through December 15, 2026. "
+                "All final discovery deliverables are due on December 15, 2026 upon formal review."
+            ),
+            metadata={"document_role": "sow"},
+        ),
+    ]
+    raid_items = [
+        RiskAssumption(id=f"R-{i + 1}", description=f"Risk item {i + 1}")
+        for i in range(8)
+    ]
+    raid_items[5].due_date = date(2027, 1, 15)
+    raid_items[6].due_date = date(2027, 2, 10)
+    raid_items[7].due_date = date(2027, 2, 22)
+
+    baseline = StartupKitBaseline(
+        project_name="InnFACT Product Discovery Phase",
+        contract_type="Time and Materials",
+        sow_awarded_date=date(2026, 10, 1),
+        award_date_source="stated",
+        governance_tier="Partnered",
+        raid_items=raid_items,
+    )
+    report = validate_and_repair_baseline(baseline)
+    fidelity_findings = audit_extraction_fidelity(baseline, docs)
+    report.findings.extend(fidelity_findings)
+
+    llm = _SequencePatchLLM(
+        [
+            # raid_items[5].due_date cleared to None
+            _FieldPatch(field_path="raid_items[5].due_date", value=None),
+            # raid_items[6].due_date stays ungrounded for both retries
+            _FieldPatch(field_path="raid_items[6].due_date", value="2027-03-01"),
+            _FieldPatch(field_path="raid_items[6].due_date", value="2027-03-02"),
+            # raid_items[7].due_date cleared to None
+            _FieldPatch(field_path="raid_items[7].due_date", value=None),
+        ]
+    )
+
+    resolved_baseline, resolved_report, escalation_notes = resolve_extraction_findings(
+        baseline=baseline,
+        validation_report=report,
+        documents=docs,
+        llm_client=llm,
+        max_retries=2,
+    )
+
+    assert resolved_baseline.raid_items[5].due_date is None
+    assert resolved_baseline.raid_items[7].due_date is None
+    assert resolved_baseline.raid_items[6].due_date == date(2027, 2, 10)
+
+    remaining_paths = {
+        f.field_path
+        for f in resolved_report.findings
+        if f.invariant_id == "BAS-12" and f.severity in ("error", "warning")
+    }
+    assert remaining_paths == {"raid_items[6].due_date"}
+
+    assert escalation_notes is not None
+    # Cleared RAID items get distinct INFO notes and no stale WARNING/unresolved notes
+    assert any(
+        n.startswith("INFO (auto-cleared): BAS-12 (raid_items[5].due_date)")
+        and "2027-01-15" in n
+        for n in escalation_notes
+    )
+    assert any(
+        n.startswith("INFO (auto-cleared): BAS-12 (raid_items[7].due_date)")
+        and "2027-02-22" in n
+        for n in escalation_notes
+    )
+    assert not any(
+        "raid_items[5].due_date" in n and ("WARNING" in n or "still unresolved" in n)
+        for n in escalation_notes
+    )
+    assert not any(
+        "raid_items[7].due_date" in n and ("WARNING" in n or "still unresolved" in n)
+        for n in escalation_notes
+    )
+    # Unresolved item appears exactly once
+    item6_notes = [n for n in escalation_notes if "raid_items[6].due_date" in n]
+    assert len(item6_notes) == 1
+    assert "still unresolved" in item6_notes[0]
+
+
+def test_res10_raid_due_date_replaced_with_grounded_date_stays_silent():
+    """RES-10: replacing an ungrounded RAID due date with a real grounded SOW date emits no INFO (auto-cleared) note."""
+    from src.core.models import RiskAssumption
+    from src.llm.fidelity_audit import audit_extraction_fidelity
+
+    docs = [
+        ExtractedDocument(
+            file_path=Path("InnFACT_SOW.docx"),
+            file_name="InnFACT_SOW.docx",
+            file_type="docx",
+            text_content=(
+                "Statement of Work for InnFACT Product Discovery Phase. "
+                "The engagement begins on October 1, 2026 and runs through December 15, 2026. "
+                "All final discovery deliverables are due on December 15, 2026 upon formal review."
+            ),
+            metadata={"document_role": "sow"},
+        ),
+    ]
+    raid_items = [
+        RiskAssumption(id=f"R-{i + 1}", description=f"Risk item {i + 1}")
+        for i in range(8)
+    ]
+    raid_items[7].due_date = date(2027, 2, 22)
+    baseline = StartupKitBaseline(
+        project_name="InnFACT Product Discovery Phase",
+        contract_type="Time and Materials",
+        sow_awarded_date=date(2026, 10, 1),
+        award_date_source="stated",
+        governance_tier="Partnered",
+        raid_items=raid_items,
+    )
+    report = validate_and_repair_baseline(baseline)
+    report.findings.extend(audit_extraction_fidelity(baseline, docs))
+
+    llm = _SequencePatchLLM(
+        [_FieldPatch(field_path="raid_items[7].due_date", value="2026-12-15")]
+    )
+    resolved_baseline, _, escalation_notes = resolve_extraction_findings(
+        baseline=baseline,
+        validation_report=report,
+        documents=docs,
+        llm_client=llm,
+        max_retries=2,
+    )
+
+    assert resolved_baseline.raid_items[7].due_date == date(2026, 12, 15)
+    assert escalation_notes is None
+
+
+def test_res10_orchestrator_drops_stale_and_duplicate_bas12_notes(tmp_path, monkeypatch):
+    """RES-10: orchestrator.run() with retry_hook never appends stale/duplicate pre-retry BAS-12 notes; without retry_hook it still emits them."""
+    from src.agentic.resolver import build_resolver_retry_hook
+    from src.core.models import RiskAssumption
+
+    storage = LocalReviewStorage(base_dir=tmp_path / "review_queue")
+    monkeypatch.setattr("src.review_storage.get_review_storage", lambda: storage)
+
+    inputs_dir = tmp_path / "inputs"
+    inputs_dir.mkdir()
+    (inputs_dir / "InnFACT_SOW.txt").write_text(
+        "Statement of Work for InnFACT Product Discovery Phase. "
+        "The engagement begins on October 1, 2026 and runs through December 15, 2026. "
+        "All final discovery deliverables are due on December 15, 2026 upon formal review.",
+        encoding="utf-8",
+    )
+
+    def _make_baseline_with_innfact_raid(*args, **kwargs):
+        raid_items = [
+            RiskAssumption(id=f"R-{i + 1}", description=f"Risk item {i + 1}")
+            for i in range(8)
+        ]
+        raid_items[5].due_date = date(2027, 1, 15)
+        raid_items[6].due_date = date(2027, 2, 10)
+        raid_items[7].due_date = date(2027, 2, 22)
+        return StartupKitBaseline(
+            project_name="InnFACT Product Discovery Phase",
+            contract_type="Time and Materials",
+            sow_awarded_date=date(2026, 10, 1),
+            award_date_source="stated",
+            governance_tier="Partnered",
+            raid_items=raid_items,
+        )
+
+    mock_llm = create_mock_llm_client()
+    orig_generate_structured = mock_llm.generate_structured
+
+    def _patch_generate_structured(prompt: str, schema: Type[Any], system_prompt: Optional[str] = None):
+        if schema is _FieldPatch:
+            if "Field path: raid_items[5].due_date" in prompt:
+                return _FieldPatch(field_path="raid_items[5].due_date", value=None)
+            if "Field path: raid_items[7].due_date" in prompt:
+                return _FieldPatch(field_path="raid_items[7].due_date", value=None)
+            if "Field path: raid_items[6].due_date" in prompt:
+                return _FieldPatch(field_path="raid_items[6].due_date", value="2027-03-01")
+        return orig_generate_structured(prompt=prompt, schema=schema, system_prompt=system_prompt)
+
+    mock_llm.generate_structured = _patch_generate_structured
+
+    controller = StartupKitController(llm_client=mock_llm)
+    monkeypatch.setattr(controller.aggregator, "aggregate", _make_baseline_with_innfact_raid)
+
+    # Case 1: With retry_hook -> stale warnings removed, INFO notes added, unresolved note not duplicated
+    result_with_hook = controller.run(
+        inputs_dir=inputs_dir,
+        output_dir=tmp_path / "output_hook",
+        outputs=OutputSelection(kit=False, checklist=False, workbook=False, slides=False),
+        pause_for_review=True,
+        retry_hook=build_resolver_retry_hook(max_retries=2),
+    )
+    notes_with_hook = storage.get_run(result_with_hook.run_id).escalation_notes or []
+    assert any(
+        n.startswith("INFO (auto-cleared): BAS-12 (raid_items[5].due_date)")
+        for n in notes_with_hook
+    )
+    assert any(
+        n.startswith("INFO (auto-cleared): BAS-12 (raid_items[7].due_date)")
+        for n in notes_with_hook
+    )
+    assert not any("WARNING (extraction fidelity):" in n for n in notes_with_hook)
+    assert len([n for n in notes_with_hook if "raid_items[6].due_date" in n]) == 1
+
+    # Case 2: Without retry_hook -> BAS-12 warnings still emitted
+    result_no_hook = controller.run(
+        inputs_dir=inputs_dir,
+        output_dir=tmp_path / "output_no_hook",
+        outputs=OutputSelection(kit=False, checklist=False, workbook=False, slides=False),
+        pause_for_review=True,
+        retry_hook=None,
+    )
+    notes_no_hook = storage.get_run(result_no_hook.run_id).escalation_notes or []
+    assert any(
+        "WARNING (extraction fidelity):" in n and "raid_items[5].due_date" in n
+        for n in notes_no_hook
+    )
+    assert any(
+        "WARNING (extraction fidelity):" in n and "raid_items[7].due_date" in n
+        for n in notes_no_hook
+    )

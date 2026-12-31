@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 _PATH_TOKEN_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)|\[(\d+)\]")
 _FIDELITY_TAG_RE = re.compile(r"^\[([a-z0-9_]+)\]")
+_RAID_DUE_DATE_PATH_RE = re.compile(r"^raid_items\[\d+\]\.due_date$")
 _FIDELITY_TIER_RANK: Dict[str, int] = {
     PROVENANCE_GROUNDED_PRIMARY: 0,
     PROVENANCE_GROUNDED_SUPPORTING: 1,
@@ -319,6 +320,7 @@ def resolve_extraction_findings(
     current_baseline = baseline
     current_report = validation_report
     attempts_by_key: Dict[Tuple[str, Optional[str], Optional[str]], int] = {}
+    auto_clear_notes: List[str] = []
 
     retryable_findings = _select_retryable_findings(current_report)
     if retryable_findings:
@@ -464,6 +466,17 @@ def resolve_extraction_findings(
                     finding.invariant_id,
                     target_path,
                 )
+                if (
+                    finding.invariant_id == "BAS-12"
+                    and _RAID_DUE_DATE_PATH_RE.match(target_path)
+                    and current_value is not None
+                    and patch.value is None
+                ):
+                    auto_clear_notes.append(
+                        f"INFO (auto-cleared): BAS-12 ({target_path}) — Resolver removed ungrounded "
+                        f"due date '{current_value}' (no matching date in source documents). "
+                        f"Confirm no due date should apply, or enter one in Fact Review."
+                    )
                 current_baseline = candidate
                 current_report = candidate_report
                 resolved = True
@@ -488,9 +501,10 @@ def resolve_extraction_findings(
     remaining_findings = [
         f for f in current_report.findings if f.severity in ("error", "warning")
     ]
-    escalation_notes = (
-        _format_escalation_notes(remaining_findings, attempts_by_key)
-        if remaining_findings
-        else None
-    )
+    notes: List[str] = []
+    if remaining_findings:
+        notes.extend(_format_escalation_notes(remaining_findings, attempts_by_key))
+    if auto_clear_notes:
+        notes.extend(auto_clear_notes)
+    escalation_notes = notes if notes else None
     return current_baseline, current_report, escalation_notes

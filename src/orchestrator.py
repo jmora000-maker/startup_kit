@@ -543,10 +543,8 @@ class StartupKitController:
         # BAS-12: Extraction-fidelity audit (GEN-06) before date shifting or review pause
         from src.llm.fidelity_audit import audit_extraction_fidelity, format_fidelity_escalation_notes
         fidelity_findings = audit_extraction_fidelity(baseline, documents)
-        fidelity_notes: List[str] = []
         if fidelity_findings:
             validation_report.findings.extend(fidelity_findings)
-            fidelity_notes = format_fidelity_escalation_notes(fidelity_findings)
             logger.warning("BAS-12 extraction-fidelity audit flagged %d finding(s).", len(fidelity_findings))
 
         # RES-01/RES-02: optional Resolver retry pass on unshifted dates before Fact Review
@@ -559,9 +557,15 @@ class StartupKitController:
                 self.llm_client,
                 date_warning,
             )
-
-        if fidelity_notes:
-            escalation_notes = list(escalation_notes or []) + fidelity_notes
+        else:
+            # RES-10: only emit BAS-12 warnings when no retry pass ran to resolve/format them
+            remaining_fidelity = [
+                f
+                for f in validation_report.findings
+                if f.invariant_id == "BAS-12" and f.severity in ("error", "warning")
+            ]
+            if remaining_fidelity:
+                escalation_notes = format_fidelity_escalation_notes(remaining_fidelity)
 
         # HTL-104: Apply start date shift if user provided a start_date on Generate page or CLI
         if start_date:
