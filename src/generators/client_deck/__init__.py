@@ -48,24 +48,17 @@ def export_client_deck(
     saved_path = write_client_deck(model, target_path, template_path=template_path)
     manifest_path = target_path.with_name(f"{clean_name}_Client_Kickoff_Deck.trace.json")
 
-    is_programmatic = bool(baseline.contract_type and any(k in baseline.contract_type.strip().lower() for k in ("programmatic", "retainer")))
-    if is_programmatic:
-        logger.debug(
-            "Skipping Project-template Client Kickoff Deck traceability validator for Programmatic contract '%s'.",
-            baseline.project_name,
-        )
-    else:
-        findings = check_client_deck_traceability(
-            baseline,
-            saved_path,
-            manifest_path=manifest_path,
-            template_path=template_path,
-        )
-        if findings:
-            if saved_path.exists():
-                saved_path.unlink()
-            details = "; ".join(f"{f.invariant_id}: {f.message}" for f in findings)
-            raise ValueError(f"Client Kickoff Deck traceability validation failed: {details}")
+    findings = check_client_deck_traceability(
+        baseline,
+        saved_path,
+        manifest_path=manifest_path,
+        template_path=template_path,
+    )
+    if findings:
+        if saved_path.exists():
+            saved_path.unlink()
+        details = "; ".join(f"{f.invariant_id}: {f.message}" for f in findings)
+        raise ValueError(f"Client Kickoff Deck traceability validation failed: {details}")
 
     chunks_s6 = chunk_workstreams_for_deliverables_table(model.slide6.workstreams)
     total_slides = 15 + len(chunks_s6)

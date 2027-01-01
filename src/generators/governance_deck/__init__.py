@@ -64,22 +64,19 @@ def export_governance_deck(
     )
     manifest_path = target_path.with_name(f"{clean_name}_PS_Governance_Kickoff.trace.json")
 
+    validation_errors = check_governance_deck_traceability(model, saved_path)
+    if validation_errors:
+        if saved_path.exists():
+            saved_path.unlink()
+        details = "; ".join(validation_errors)
+        raise ValueError(f"PS Governance Kickoff Deck traceability validation failed: {details}")
+
+    chunks_s14 = chunk_workstreams_for_deliverables_table(model.slide14.workstreams)
+    total_s14_pages = len(chunks_s14)
     is_programmatic = bool(baseline.contract_type and any(k in baseline.contract_type.strip().lower() for k in ("programmatic", "retainer")))
     if is_programmatic:
-        logger.debug(
-            "Skipping Project-template PS Governance Kickoff Deck traceability validator for Programmatic contract '%s'.",
-            baseline.project_name,
-        )
-        total_slides = 22
+        total_slides = 21 + total_s14_pages
     else:
-        validation_errors = check_governance_deck_traceability(model, saved_path)
-        if validation_errors:
-            if saved_path.exists():
-                saved_path.unlink()
-            details = "; ".join(validation_errors)
-            raise ValueError(f"PS Governance Kickoff Deck traceability validation failed: {details}")
-        chunks_s14 = chunk_workstreams_for_deliverables_table(model.slide14.workstreams)
-        total_s14_pages = len(chunks_s14)
         rows_s15 = model.slide15.rows
         max_per_page = len(rows_s15) if len(rows_s15) <= 7 else 4
         chunks_s15 = [rows_s15[i : i + max_per_page] for i in range(0, len(rows_s15), max_per_page)] if rows_s15 else [[]]

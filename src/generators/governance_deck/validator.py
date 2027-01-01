@@ -4,7 +4,131 @@ from pathlib import Path
 from typing import List
 import pptx
 
+from src.generators.client_deck.validator import (
+    _extract_slide_text,
+    _is_programmatic_contract,
+    _slide_text_blob,
+)
 from src.generators.governance_deck.spec import GovernanceDeckModel
+
+_PROGRAMMATIC_PILL_NUMBERS = {"01", "02", "03", "04", "05", "06", "07", "08"}
+
+
+def _check_slide1_cover(prs: pptx.Presentation, is_programmatic: bool, errors: List[str]) -> None:
+    if len(prs.slides) < 1:
+        return
+    s1_text = " ".join([s.text_frame.text for s in prs.slides[0].shapes if s.has_text_frame])
+    if "Governance Kickoff" not in s1_text:
+        errors.append("Slide 1 title is missing 'Governance Kickoff'")
+    if not is_programmatic and "Aligning on governance, outcomes and project plan." not in s1_text:
+        errors.append("Slide 1 is missing subtitle 'Aligning on governance, outcomes and project plan.'")
+    if is_programmatic:
+        if "[Client Name]" in s1_text or "[Project Name]" in s1_text or "[Engagement Name]" in s1_text:
+            errors.append("Slide 1 contains unreplaced [Client Name], [Project Name], or [Engagement Name] placeholders")
+    else:
+        if "[Client Name]" in s1_text or "[Project Name]" in s1_text:
+            errors.append("Slide 1 contains unreplaced [Client Name] or [Project Name] placeholders")
+
+
+def _check_change_decision_matrix(prs: pptx.Presentation, slide_idx: int, errors: List[str]) -> None:
+    if len(prs.slides) <= slide_idx:
+        return
+    slide_num = slide_idx + 1
+    text = " ".join([s.text_frame.text for s in prs.slides[slide_idx].shapes if s.has_text_frame])
+    if "Change Decision Matrix" not in text:
+        errors.append(f"Slide {slide_num} title is missing 'Change Decision Matrix'")
+    if "DECISION RIGHTS IN PRACTICE" not in text:
+        errors.append(f"Slide {slide_num} kicker is missing 'DECISION RIGHTS IN PRACTICE'")
+
+
+def _check_deliverables_pages(prs: pptx.Presentation, start_idx: int, count: int, errors: List[str]) -> None:
+    for p_idx in range(count):
+        slide_idx = start_idx + p_idx
+        if len(prs.slides) <= slide_idx:
+            continue
+        text = " ".join([s.text_frame.text for s in prs.slides[slide_idx].shapes if s.has_text_frame])
+        if "[high level summary" in text or "[Workstream or Feature" in text:
+            errors.append(f"Slide {slide_idx + 1} contains unreplaced placeholder text")
+
+
+def _check_table_present(prs: pptx.Presentation, slide_idx: int, label: str, errors: List[str]) -> None:
+    if len(prs.slides) <= slide_idx:
+        return
+    if not any(s.has_table for s in prs.slides[slide_idx].shapes):
+        errors.append(f"Slide {slide_idx + 1} is missing {label} table")
+
+
+def _check_manifest(pptx_path: Path, model: GovernanceDeckModel, errors: List[str]) -> None:
+    manifest_path = pptx_path.with_name(f"{pptx_path.stem}.trace.json")
+    if not manifest_path.exists():
+        errors.append(f"Trace manifest file missing at {manifest_path}")
+    elif len(model.manifest.entries) == 0:
+        errors.append("Trace manifest has 0 entries")
+
+
+def _validate_programmatic_layout(
+    prs: pptx.Presentation,
+    total_s14_pages: int,
+    errors: List[str],
+) -> None:
+    """Validate Programmatic PS Governance Kickoff Deck slide layout and mutations."""
+    expected_slides = 21 + total_s14_pages
+    if len(prs.slides) != expected_slides:
+        errors.append(
+            f"Expected exactly {expected_slides} slides in Programmatic Governance Deck, found {len(prs.slides)}"
+        )
+
+    # Slide 1 (idx 0): Cover
+    _check_slide1_cover(prs, is_programmatic=True, errors=errors)
+
+    # Slide 2 (idx 1): Agenda — no stale "Sprint sign-off" and no standalone pill numbers 01..08
+    if len(prs.slides) >= 2:
+        s2_lines = _extract_slide_text(prs.slides[1])
+        s2_blob = " ".join(s2_lines)
+        if "Sprint sign-off" in s2_blob:
+            errors.append("Slide 2 contains stale 'Sprint sign-off' text")
+        stale_pills = sorted({line for line in s2_lines if line in _PROGRAMMATIC_PILL_NUMBERS})
+        if stale_pills:
+            errors.append(f"Slide 2 contains stale standalone pill number(s): {', '.join(stale_pills)}")
+
+    # Slides 8-9 (idx 7, 8): no leftover "against the not-to-exceed" text
+    for s_idx in (7, 8):
+        if len(prs.slides) > s_idx:
+            s_text = _slide_text_blob(prs.slides[s_idx])
+            if "against the not-to-exceed" in s_text.lower():
+                errors.append(f"Slide {s_idx + 1} contains leftover 'against the not-to-exceed' text")
+
+    # Slide 12 (idx 11): Change Decision Matrix
+    _check_change_decision_matrix(prs, slide_idx=11, errors=errors)
+
+    # Slide 13 (idx 12): "Engagement Details" divider
+    if len(prs.slides) >= 13:
+        s13_text = _slide_text_blob(prs.slides[12])
+        if "Engagement Details" not in s13_text:
+            errors.append("Slide 13 is missing 'Engagement Details' divider")
+
+    # Slide 14 (idx 13): "engagement at a glance" + 2 tables
+    if len(prs.slides) >= 14:
+        s14 = prs.slides[13]
+        s14_text = _slide_text_blob(s14)
+        if "engagement at a glance" not in s14_text.lower():
+            errors.append("Slide 14 is missing 'engagement at a glance' title")
+        if "[Client]" in s14_text:
+            errors.append("Slide 14 contains unreplaced '[Client]' placeholder")
+        table_count = sum(1 for s in s14.shapes if s.has_table)
+        if table_count < 2:
+            errors.append(f"Slide 14 expected 2 tables (Engagement Details + Client Stakeholders), found {table_count}")
+
+    # Slides 15..14+P (idx 14..14+total_s14_pages-1): Deliverables pages
+    _check_deliverables_pages(prs, start_idx=14, count=total_s14_pages, errors=errors)
+
+    # Post-deliverables offsets
+    offset = 14 + total_s14_pages
+    _check_table_present(prs, offset + 4, "Initial Risk Register", errors)
+    _check_table_present(prs, offset + 5, "Next Steps", errors)
+    closing_idx = offset + 6
+    if len(prs.slides) <= closing_idx:
+        errors.append(f"Missing closing slide at position {closing_idx + 1}")
 
 
 def check_governance_deck_traceability(
@@ -22,10 +146,18 @@ def check_governance_deck_traceability(
     except Exception as e:
         return [f"Failed to open presentation: {e}"]
 
-    # 1. Slide Count
     from src.generators.client_deck.writer import chunk_workstreams_for_deliverables_table
     chunks_s14 = chunk_workstreams_for_deliverables_table(model.slide14.workstreams)
     total_s14_pages = len(chunks_s14)
+    is_programmatic = _is_programmatic_contract(model.contract_type)
+
+    if is_programmatic:
+        _validate_programmatic_layout(prs, total_s14_pages, errors)
+        _check_manifest(pptx_path, model, errors)
+        return errors
+
+    # --- Project Layout Branch ---
+    # 1. Slide Count
     rows_s15 = model.slide15.rows
     max_per_page = len(rows_s15) if len(rows_s15) <= 7 else 4
     chunks_s15 = [rows_s15[i : i + max_per_page] for i in range(0, len(rows_s15), max_per_page)] if rows_s15 else [[]]
@@ -36,24 +168,10 @@ def check_governance_deck_traceability(
         errors.append(f"Expected exactly {expected_slides} slides in Governance Deck, found {len(prs.slides)}")
 
     # 2. Slide 1 Validation
-    if len(prs.slides) >= 1:
-        s1 = prs.slides[0]
-        s1_text = " ".join([s.text_frame.text for s in s1.shapes if s.has_text_frame])
-        if "Governance Kickoff" not in s1_text:
-            errors.append("Slide 1 title is missing 'Governance Kickoff'")
-        if "Aligning on governance, outcomes and project plan." not in s1_text:
-            errors.append("Slide 1 is missing subtitle 'Aligning on governance, outcomes and project plan.'")
-        if "[Client Name]" in s1_text or "[Project Name]" in s1_text:
-            errors.append("Slide 1 contains unreplaced [Client Name] or [Project Name] placeholders")
+    _check_slide1_cover(prs, is_programmatic=False, errors=errors)
 
     # 3. Slide 11 (Change Decision Matrix) Validation (HTL-109)
-    if len(prs.slides) >= 11:
-        s11 = prs.slides[10]
-        s11_text = " ".join([s.text_frame.text for s in s11.shapes if s.has_text_frame])
-        if "Change Decision Matrix" not in s11_text:
-            errors.append("Slide 11 title is missing 'Change Decision Matrix'")
-        if "DECISION RIGHTS IN PRACTICE" not in s11_text:
-            errors.append("Slide 11 kicker is missing 'DECISION RIGHTS IN PRACTICE'")
+    _check_change_decision_matrix(prs, slide_idx=10, errors=errors)
 
     # 4. Slide 13 (Team Roster) Validation
     if len(prs.slides) >= 13:
@@ -72,13 +190,7 @@ def check_governance_deck_traceability(
             errors.append("Slide 14 contains unreplaced '[Pre-filled:' placeholders")
 
     # 6. Slide 15 (What We Deliver) Validation
-    for p_idx in range(total_s14_pages):
-        s15_idx = 14 + p_idx
-        if len(prs.slides) > s15_idx:
-            s15 = prs.slides[s15_idx]
-            s15_text = " ".join([s.text_frame.text for s in s15.shapes if s.has_text_frame])
-            if "[high level summary" in s15_text or "[Workstream or Feature" in s15_text:
-                errors.append(f"Slide {s15_idx + 1} contains unreplaced placeholder text")
+    _check_deliverables_pages(prs, start_idx=14, count=total_s14_pages, errors=errors)
 
     # 7. Slide 16 (Acceptance Criteria) Validation
     for p_idx in range(total_s15_pages):
@@ -113,26 +225,12 @@ def check_governance_deck_traceability(
             errors.append("Slide 18 contains unreplaced placeholder text")
 
     # 10. Slide 19 (Risk Register) Validation
-    s19_idx = 16 + total_s14_pages + total_s15_pages
-    if len(prs.slides) > s19_idx:
-        s19 = prs.slides[s19_idx]
-        table_found = any(s.has_table for s in s19.shapes)
-        if not table_found:
-            errors.append("Slide 19 is missing Initial Risk Register table")
+    _check_table_present(prs, 16 + total_s14_pages + total_s15_pages, "Initial Risk Register", errors)
 
     # 11. Slide 20 (Next Steps) Validation
-    s20_idx = 17 + total_s14_pages + total_s15_pages
-    if len(prs.slides) > s20_idx:
-        s20 = prs.slides[s20_idx]
-        table_found = any(s.has_table for s in s20.shapes)
-        if not table_found:
-            errors.append("Slide 20 is missing Next Steps table")
+    _check_table_present(prs, 17 + total_s14_pages + total_s15_pages, "Next Steps", errors)
 
-    # 10. Companion Trace Manifest Validation
-    manifest_path = pptx_path.with_name(f"{pptx_path.stem}.trace.json")
-    if not manifest_path.exists():
-        errors.append(f"Trace manifest file missing at {manifest_path}")
-    elif len(model.manifest.entries) == 0:
-        errors.append("Trace manifest has 0 entries")
+    # 12. Companion Trace Manifest Validation
+    _check_manifest(pptx_path, model, errors)
 
     return errors
