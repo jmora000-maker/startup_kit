@@ -425,7 +425,7 @@ def test_cross_page_session_state_persistence_review_to_generate(tmp_path, monke
     assert at.session_state["generation_unlocked"] is True
 
     # Navigate back to Generate
-    at.radio(key="app_page_selector").set_value("Generate / Re-ingest").run()
+    at.radio(key="app_page_selector").set_value("Generate Kit").run()
     assert not at.exception
 
     # Immediately unlocked without re-prompting

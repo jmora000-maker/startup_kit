@@ -493,11 +493,11 @@ def main() -> None:
     st.set_page_config(page_title="Generate a Startup Kit", layout="wide")
     page = st.sidebar.radio(
         "Page",
-        ["Generate / Re-ingest", "Fact Review", "Manage Runs"],
+        ["Generate Kit", "Fact Review", "Manage Runs"],
         key="app_page_selector",
     )
     st.sidebar.caption(f"v{__version__}")
-    if page == "Generate / Re-ingest":
+    if page == "Generate Kit":
         generate_page.render()
     elif page == "Fact Review":
         _render_fact_review_page()

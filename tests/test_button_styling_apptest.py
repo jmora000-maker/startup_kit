@@ -165,7 +165,7 @@ def test_fact_review_admin_gate_unlock_button_is_primary(clean_storage):
 def test_generate_page_gate_and_submit_buttons_are_primary(clean_storage):
     """Verify all buttons in Generate tab have type='primary'."""
     at = AppTest.from_file(APP_FILE, default_timeout=10).run()
-    at.sidebar.radio(key="app_page_selector").set_value("Generate / Re-ingest").run()
+    at.sidebar.radio(key="app_page_selector").set_value("Generate Kit").run()
     assert not at.exception
 
     # 1. Admin gate button in Generate tab
@@ -197,7 +197,7 @@ def test_generate_page_gate_and_submit_buttons_are_primary(clean_storage):
 def test_reingest_tab_gate_and_submit_buttons_are_primary(clean_storage):
     """Verify all buttons in Re-ingest tab have type='primary'."""
     at = AppTest.from_file(APP_FILE, default_timeout=10).run()
-    at.sidebar.radio(key="app_page_selector").set_value("Generate / Re-ingest").run()
+    at.sidebar.radio(key="app_page_selector").set_value("Generate Kit").run()
 
     # Unlock admin on the Generate tab so the Re-ingest tab exists, and unlock generation so form controls render
     at.text_input(key="gen_admin_passphrase_input").input(config.admin_passphrase)

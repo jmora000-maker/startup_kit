@@ -549,7 +549,7 @@ def test_generate_retains_uploaded_sow_across_page_switches():
     assert len(at.file_uploader) == 0
 
     # 3. Switch back to Generate
-    at.radio(key="app_page_selector").set_value("Generate / Re-ingest").run()
+    at.radio(key="app_page_selector").set_value("Generate Kit").run()
     assert not at.exception
     # The uploader widget itself is empty due to Streamlit unmounting
     assert at.file_uploader(key="gen_sow_uploader").value == []
@@ -584,7 +584,7 @@ def test_upload_replacement_replaces_stored_file_without_merging():
 
     # Switch away and return
     at.radio(key="app_page_selector").set_value("Fact Review").run()
-    at.radio(key="app_page_selector").set_value("Generate / Re-ingest").run()
+    at.radio(key="app_page_selector").set_value("Generate Kit").run()
 
     # Select a genuinely different file
     at.file_uploader(key="gen_sow_uploader").upload("replacement_sow.pdf", b"replacement-bytes").run()
@@ -605,7 +605,7 @@ def test_using_previously_uploaded_message_rendering():
     # 2. Upload file and switch away and back -> message renders
     at.file_uploader(key="gen_sow_uploader").upload("statement_of_work.docx", b"sow-data").run()
     at.radio(key="app_page_selector").set_value("Fact Review").run()
-    at.radio(key="app_page_selector").set_value("Generate / Re-ingest").run()
+    at.radio(key="app_page_selector").set_value("Generate Kit").run()
 
     gen_info = [i.value for i in at.info if "Using previously uploaded SOW:" in i.value]
     assert len(gen_info) == 1
@@ -620,7 +620,7 @@ def test_reingest_retains_uploaded_kit_across_page_switches():
     at.file_uploader(key="reingest_file").upload("Existing_Startup_Kit.docx", b"existing-kit-docx").run()
 
     at.radio(key="app_page_selector").set_value("Fact Review").run()
-    at.radio(key="app_page_selector").set_value("Generate / Re-ingest").run()
+    at.radio(key="app_page_selector").set_value("Generate Kit").run()
 
     reingest_info = [i.value for i in at.info if "Using previously uploaded: Existing_Startup_Kit.docx" in i.value]
     assert len(reingest_info) == 1
@@ -1333,7 +1333,7 @@ def test_htl33_fact_review_run_selection_persists_and_downloads_survive(tmp_path
     assert len(at.download_button) >= 4
 
     # Navigate away to Generate / Re-ingest page
-    at.radio(key="app_page_selector").set_value("Generate / Re-ingest").run()
+    at.radio(key="app_page_selector").set_value("Generate Kit").run()
     assert not at.exception
 
     # Navigate back to Fact Review
