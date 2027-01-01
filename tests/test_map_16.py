@@ -624,3 +624,94 @@ def test_bas_14_scope_decomposition_prompt_mandates_bullet_level_granularity():
     assert "never one entry per parent heading" in SCOPE_DECOMPOSITION_PROMPT
     assert "Do NOT emit heading-level or category-level entries" in SCOPE_DECOMPOSITION_PROMPT
     assert "WO-3.1" in SCOPE_DECOMPOSITION_PROMPT
+
+
+def test_bas_14_deliverables_prompt_mandates_bullet_level_granularity():
+    """BAS-14: DELIVERABLES_PROMPT mirrors SCOPE_DECOMPOSITION_PROMPT's leaf-only and no-parent-heading guards."""
+    from src.llm.prompts import DELIVERABLES_PROMPT
+
+    assert "extract key contractual project deliverables" not in DELIVERABLES_PROMPT.lower()
+    assert "SOW Work Item Catalogue" in DELIVERABLES_PROMPT
+    assert "including bullets grouped under numbered sub-headings such as '3.1' with 5 bullets and '3.2' with 2 bullets" in DELIVERABLES_PROMPT
+    assert "strict 1:1 bullet-level mapping" in DELIVERABLES_PROMPT
+    assert "never one entry per parent heading" in DELIVERABLES_PROMPT
+    assert "Do NOT emit heading-level or category-level Deliverable objects" in DELIVERABLES_PROMPT
+    assert "extract only the leaf bullets" in DELIVERABLES_PROMPT
+    assert "not even grouped under sub-headings" in DELIVERABLES_PROMPT
+    assert "Do NOT use parent category/section heading labels" in DELIVERABLES_PROMPT
+    assert "WO-3.1" in DELIVERABLES_PROMPT
+
+
+def test_bas_14_deliverables_extractor_innfact_fixture_avoids_inv_39():
+    """BAS-14: DeliverablesDomainExtractor sends hardened prompt for InnFACT-style 4-heading/20-bullet SOW and avoids INV-39."""
+    from unittest.mock import MagicMock
+    from src.core.models import DeliverablesExtraction, ExtractedDocument
+    from src.llm.parsers import DeliverablesDomainExtractor
+
+    section_counts = [("3.1", 5), ("3.2", 2), ("3.3", 9), ("3.4", 4)]
+    lines = ["Exhibit A — Work Output"]
+    deliverables = []
+    catalogue = []
+    seq = 1
+    for sec_label, count in section_counts:
+        lines.append(f"\n{sec_label} Category {sec_label}")
+        for bullet_idx in range(1, count + 1):
+            title = f"InnFACT Work Output {sec_label}.{bullet_idx}"
+            lines.append(f"- {title}")
+            deliv_id = f"DEL-{seq:02d}"
+            ref = f"WO-{seq:02d}"
+            deliverables.append(
+                Deliverable(
+                    id=deliv_id,
+                    name=title,
+                    description=f"Delivery of {title}.",
+                    owner="Toptal Delivery Team",
+                    sow_reference=ref,
+                )
+            )
+            catalogue.append(
+                SOWWorkItem(
+                    reference=ref,
+                    reference_kind="Synthetic",
+                    title=title,
+                    phase="P1",
+                    owner="Toptal",
+                    type="Analysis",
+                    deliverable_id=deliv_id,
+                )
+            )
+            seq += 1
+
+    sow_doc = ExtractedDocument(
+        file_name="innfact_sow_fixture.pdf",
+        file_path="innfact_sow_fixture.pdf",
+        file_type="pdf",
+        metadata={"total_pages": 0},
+        text_content="\n".join(lines),
+    )
+
+    mock_llm = MagicMock()
+    mock_llm.generate_structured.return_value = DeliverablesExtraction(deliverables=deliverables)
+
+    extractor = DeliverablesDomainExtractor()
+    extracted = extractor.extract([sow_doc], mock_llm)
+    sent_prompt = mock_llm.generate_structured.call_args.kwargs["prompt"]
+
+    assert "never one entry per parent heading" in sent_prompt
+    assert "Do NOT emit heading-level or category-level Deliverable objects" in sent_prompt
+    assert "WO-3.1" in sent_prompt
+    assert "3.4 Category 3.4" in sent_prompt
+    assert len(extracted.deliverables) == 20
+
+    baseline = StartupKitBaseline(
+        project_name="InnFACT Product Discovery Phase",
+        deliverables=extracted.deliverables,
+        milestones=[],
+        sow_stories_catalogue=catalogue,
+        backlog_seed=[],
+    )
+    validate_and_repair_baseline(baseline)
+
+    inv39_findings = [f for f in baseline.validation_report.findings if f.invariant_id == "INV-39"]
+    assert len(baseline.deliverables) == 20
+    assert inv39_findings == []
