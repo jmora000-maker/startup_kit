@@ -1,6 +1,7 @@
 """PS Governance Kickoff Deck export package (HTL-72)."""
 
 from dataclasses import dataclass
+import logging
 from pathlib import Path
 from typing import Optional
 
@@ -14,6 +15,8 @@ from src.generators.governance_deck.trace import GovernanceDeckTraceManifest, Tr
 from src.generators.governance_deck.writer import write_governance_deck
 from src.generators.governance_deck.validator import check_governance_deck_traceability
 from src.generators.pmo_workbook.rows import WorkbookModel
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -51,8 +54,18 @@ def export_governance_deck(
 
     is_programmatic = bool(baseline.contract_type and any(k in baseline.contract_type.strip().lower() for k in ("programmatic", "retainer")))
     if is_programmatic:
+        logger.debug(
+            "Skipping Project-template PS Governance Kickoff Deck traceability validator for Programmatic contract '%s'.",
+            baseline.project_name,
+        )
         total_slides = 22
     else:
+        validation_errors = check_governance_deck_traceability(model, saved_path)
+        if validation_errors:
+            if saved_path.exists():
+                saved_path.unlink()
+            details = "; ".join(validation_errors)
+            raise ValueError(f"PS Governance Kickoff Deck traceability validation failed: {details}")
         chunks_s14 = chunk_workstreams_for_deliverables_table(model.slide14.workstreams)
         total_s14_pages = len(chunks_s14)
         rows_s15 = model.slide15.rows
