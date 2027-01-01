@@ -1,10 +1,17 @@
 """Unit and integration tests for SCH-10 post-convergence task-plan genericness critique."""
 
 from datetime import date
+from pathlib import Path
 from typing import List
 
 from src.config import config
-from src.core.models import Deliverable, Milestone
+from src.core.models import (
+    Deliverable,
+    Milestone,
+    OutputSelection,
+    ProjectStartupCharter,
+    StartupKitBaseline,
+)
 from src.generators.pmo_workbook.task_planning import (
     TASK_PLAN_CRITIQUE_SYSTEM_PROMPT,
     DeliverableTaskPlan,
@@ -14,6 +21,7 @@ from src.generators.pmo_workbook.task_planning import (
     plan_deliverable_tasks,
 )
 from src.llm.client import MockLLMClient
+from src.orchestrator import StartupKitController
 
 
 def _del_02_fixture() -> tuple[Deliverable, Milestone]:
@@ -419,3 +427,93 @@ def test_critique_budget_exhaustion_escalates_non_blockingly():
     assert "critique_exhausted" in result.critique_notes[0]
     assert "DEL-35" in result.critique_notes[0]
     assert "WORK-TYPE MISMATCH" in result.critique_notes[0]
+
+
+def test_critique_exhausted_reaches_schedule_artifact_notes(tmp_path: Path):
+    baseline = StartupKitBaseline(
+        project_name="SCH10 Escalation Test",
+        governance_tier="Partnered",
+        contract_type="Time and Materials",
+        charter=ProjectStartupCharter(
+            project_name="SCH10 Escalation Test",
+            client_name="Acme Corp",
+            contract_type="Time and Materials",
+            delivery_manager="Jane Doe",
+            talent_pm="John Smith",
+            pmo_lead="Sarah Connor",
+        ),
+        milestones=[
+            Milestone(id="M1", description="Phase 1 Discovery Complete (weeks 1-2)"),
+        ],
+        deliverables=[
+            Deliverable(
+                id="DEL-01",
+                name="Risks, Dependencies and Mitigation Register",
+                description="Produce and validate Risks, Dependencies and Mitigation Register with stakeholders.",
+                owner="Talent PM",
+                acceptance_criteria="Signed off by Acme engagement lead.",
+                evidence_required="Approved register document.",
+            )
+        ],
+        backlog_seed=[],
+        communications_plan=[],
+        raid_items=[],
+    )
+
+    generic_plan = DeliverableTaskPlan(
+        deliverable_id="DEL-01",
+        tasks=[
+            PlannedTask(
+                task_id="T1",
+                name="Do work",
+                owner_role="Consultant",
+                depends_on=[],
+                duration_p50_days=1.0,
+                duration_p80_days=1.5,
+                rationale="Generic step.",
+            ),
+            PlannedTask(
+                task_id="T2",
+                name="Run unit tests",
+                owner_role="Developer",
+                depends_on=["T1"],
+                duration_p50_days=1.0,
+                duration_p80_days=1.5,
+                rationale="Test it.",
+            ),
+        ],
+    )
+    failing_critique = TaskPlanCritiqueResult(
+        passed=False,
+        summary="Plan is generic and contains SDLC boilerplate for a register deliverable.",
+        entity_anchoring_ok=False,
+        work_type_fit_ok=False,
+        acceptance_evidence_ok=False,
+        rationale_quality_ok=False,
+        findings=["T1 ('Do work') is generic boilerplate; T2 ('Run unit tests') does not fit a risk register."],
+    )
+
+    client = MockLLMClient()
+    client.set_response(DeliverableTaskPlan, generic_plan)
+    client.set_response(TaskPlanCritiqueResult, failing_critique)
+
+    controller = StartupKitController(llm_client=client)
+    result = controller.generate_from_baseline(
+        baseline,
+        tmp_path,
+        outputs=OutputSelection(
+            kit=False,
+            checklist=False,
+            workbook=True,
+            slides=False,
+            client_deck=False,
+            scope_baseline=False,
+        ),
+        start_date=date(2026, 10, 5),
+    )
+
+    sched = result.artifacts["schedule"]
+    assert sched.status == "complete"
+    assert sched.files
+    assert any("DEL-01" in n and "critique_exhausted" in n for n in sched.notes)
+    assert any("GENERIC TASK NAME" in n or "WORK-TYPE MISMATCH" in n for n in sched.notes)

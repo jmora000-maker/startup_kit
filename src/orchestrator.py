@@ -748,6 +748,8 @@ class StartupKitController:
                     flagged_ms = [f"{mid}={lvl}" for mid, lvl in ms_risks.items() if lvl in ("MEDIUM", "HIGH")]
                     if flagged_ms:
                         schedule_notes.append(f"Schedule risk flags: {', '.join(flagged_ms)}")
+                    if wb_model and wb_model.task_planning_escalations:
+                        schedule_notes.extend(wb_model.task_planning_escalations)
                     _set_artifact(
                         "schedule",
                         ArtifactState(

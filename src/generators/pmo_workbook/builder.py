@@ -539,6 +539,7 @@ def build_workbook_model(
     deliverable_risk_flags: Dict[str, str] = {}
     milestone_risk_flags: Dict[str, str] = {}
     task_planning_escalations: List[TaskPlanEscalation] = []
+    task_planning_critique_notes: List[str] = []
     planned_results: Dict[str, DeliverableTaskPlanResult] = {}
     if today is None:
         today = date.today()
@@ -1574,6 +1575,12 @@ def build_workbook_model(
                         planned_results[d.id] = plan_result
                         deliverable_risk_flags[d.id] = plan_result.check.risk_flag
                         ms_deliv_risks.append(plan_result.check.risk_flag)
+                        if plan_result.critique_notes:
+                            task_planning_critique_notes.extend(plan_result.critique_notes)
+                        elif plan_result.critique_escalations:
+                            task_planning_critique_notes.extend(
+                                esc.format_note() for esc in plan_result.critique_escalations
+                            )
                     except TaskPlanningError as exc:
                         task_planning_escalations.extend(exc.escalations)
                         deliverable_risk_flags[d.id] = "HIGH"
@@ -2632,5 +2639,5 @@ def build_workbook_model(
         traceability=traceability_dict,
         milestone_risk_flags=milestone_risk_flags,
         deliverable_risk_flags=deliverable_risk_flags,
-        task_planning_escalations=[],
+        task_planning_escalations=task_planning_critique_notes,
     )
