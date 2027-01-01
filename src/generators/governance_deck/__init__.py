@@ -64,7 +64,12 @@ def export_governance_deck(
     )
     manifest_path = target_path.with_name(f"{clean_name}_PS_Governance_Kickoff.trace.json")
 
-    validation_errors = check_governance_deck_traceability(model, saved_path)
+    validation_errors = check_governance_deck_traceability(
+        model,
+        saved_path,
+        baseline=baseline,
+        wb=wb,
+    )
     if validation_errors:
         if saved_path.exists():
             saved_path.unlink()

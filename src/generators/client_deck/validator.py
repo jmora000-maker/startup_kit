@@ -7,6 +7,14 @@ import pptx
 
 from src.config import CLIENT_DECK_TEMPLATE_PATH
 from src.core.models import StartupKitBaseline, ValidationFinding
+from src.generators.deck_content_trace import (
+    check_client_next_steps_owners,
+    check_deliverables_ids_and_names,
+    check_risk_register_content,
+    extract_slide_text as _extract_slide_text,
+    slide_text_blob as _slide_text_blob,
+    validate_manifest_entries,
+)
 from src.generators.deck_numeric_facts import (
     DeckNumericFacts,
     extract_deck_numeric_facts,
@@ -35,27 +43,6 @@ def _is_programmatic_contract(contract_type: Optional[str]) -> bool:
     )
 
 
-def _extract_slide_text(slide) -> List[str]:
-    """Extract all text lines from text frames and table cells in a slide."""
-    texts: List[str] = []
-    for shape in slide.shapes:
-        if shape.has_text_frame:
-            for p in shape.text_frame.paragraphs:
-                t = p.text.strip()
-                if t:
-                    texts.append(t)
-        elif shape.has_table:
-            for row in shape.table.rows:
-                for cell in row.cells:
-                    t = cell.text.strip()
-                    if t:
-                        texts.append(t)
-    return texts
-
-
-def _slide_text_blob(slide) -> str:
-    """Join all text frames and table cell lines in a slide into a single searchable string."""
-    return " ".join(_extract_slide_text(slide))
 
 
 def check_boilerplate_slides_unchanged(
@@ -266,7 +253,18 @@ def check_client_deck_traceability(
             )
         )
 
-    # 2. Manifest check
+    # 1d. DCK-02 non-numeric content checks (B1 deliverables, B3 risk register, B4b next-step owners)
+    s6_indices = list(range(5, 5 + offset + 1))
+    for err in check_deliverables_ids_and_names(prs, s6_indices, baseline):
+        findings.append(ValidationFinding(invariant_id="DCK-02", severity="error", message=err))
+
+    for err in check_risk_register_content(prs, 11 + offset, baseline):
+        findings.append(ValidationFinding(invariant_id="DCK-02", severity="error", message=err))
+
+    for err in check_client_next_steps_owners(prs, 14 + offset, baseline):
+        findings.append(ValidationFinding(invariant_id="DCK-02", severity="error", message=err))
+
+    # 2. Manifest check (existence + baseline resolution + rendered PPTX presence, DCK-02)
     mf_path = manifest_path or deck_path.with_name(f"{deck_path.stem}.trace.json")
     if not mf_path.exists():
         findings.append(
@@ -276,5 +274,21 @@ def check_client_deck_traceability(
                 message=f"Companion trace manifest missing at {mf_path}",
             )
         )
+    else:
+        slide_map: Dict[int, List[int]] = {
+            1: [0],
+            5: [4],
+            6: s6_indices,
+            12: [11 + offset],
+            15: [14 + offset],
+        }
+        for err in validate_manifest_entries(mf_path, prs, slide_map, baseline):
+            findings.append(
+                ValidationFinding(
+                    invariant_id="DCK-02",
+                    severity="error",
+                    message=err,
+                )
+            )
 
     return findings

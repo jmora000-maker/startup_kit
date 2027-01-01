@@ -1050,7 +1050,7 @@ def build_governance_deck_model(
         traces=[
             TraceRef(
                 artifact="Kit",
-                locator="SOW Interpretation",
+                locator="Charter",
                 key="success_criteria",
                 field="success_criteria",
             )
@@ -1089,19 +1089,39 @@ def build_governance_deck_model(
             values=ws.deliverables,
         )
     if slide14.out_of_scope:
+        if baseline.charter and baseline.charter.exclusions:
+            oos_traces = [
+                TraceRef(
+                    artifact="Kit",
+                    locator="Charter",
+                    key="exclusions",
+                    field="exclusions",
+                )
+            ]
+        elif baseline.sow_interpretation and baseline.sow_interpretation.out_of_scope_items:
+            oos_traces = [
+                TraceRef(
+                    artifact="SOWInterpretation",
+                    locator="Out of Scope Items",
+                    key="out_of_scope_items",
+                    field="out_of_scope_items",
+                )
+            ]
+        else:
+            oos_traces = [
+                TraceRef(
+                    artifact="Kit",
+                    locator="Charter",
+                    key="exclusions",
+                    field="exclusions",
+                )
+            ]
         manifest.add(
             slide=14,
             shape="Google Shape;202;p25",
             element="Out of Scope",
             displayed_value="\n".join(slide14.out_of_scope),
-            traces=[
-                TraceRef(
-                    artifact="Kit",
-                    locator="Charter",
-                    key="out_of_scope",
-                    field="out_of_scope",
-                )
-            ],
+            traces=oos_traces,
             values=slide14.out_of_scope,
         )
 

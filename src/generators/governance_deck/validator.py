@@ -1,15 +1,25 @@
 """Validation and structural checks for PS Governance Kickoff Deck (HTL-72)."""
 
 from pathlib import Path
-from typing import List
+from typing import Dict, List, Optional
 import pptx
 
+from src.core.models import StartupKitBaseline
 from src.generators.client_deck.validator import (
     _extract_slide_text,
     _is_programmatic_contract,
     _slide_text_blob,
 )
+from src.generators.deck_content_trace import (
+    check_deliverables_ids_and_names,
+    check_governance_acceptance_criteria_table,
+    check_programmatic_overview_stakeholders,
+    check_risk_register_content,
+    validate_manifest_entries,
+)
+from src.generators.deck_numeric_facts import extract_deck_numeric_facts
 from src.generators.governance_deck.spec import GovernanceDeckModel
+from src.generators.pmo_workbook.rows import WorkbookModel
 
 _PROGRAMMATIC_PILL_NUMBERS = {"01", "02", "03", "04", "05", "06", "07", "08"}
 
@@ -58,12 +68,23 @@ def _check_table_present(prs: pptx.Presentation, slide_idx: int, label: str, err
         errors.append(f"Slide {slide_idx + 1} is missing {label} table")
 
 
-def _check_manifest(pptx_path: Path, model: GovernanceDeckModel, errors: List[str]) -> None:
+def _check_manifest(
+    pptx_path: Path,
+    model: GovernanceDeckModel,
+    errors: List[str],
+    *,
+    prs: Optional[pptx.Presentation] = None,
+    slide_map: Optional[Dict[int, List[int]]] = None,
+    baseline: Optional[StartupKitBaseline] = None,
+    wb: Optional[WorkbookModel] = None,
+) -> None:
     manifest_path = pptx_path.with_name(f"{pptx_path.stem}.trace.json")
     if not manifest_path.exists():
         errors.append(f"Trace manifest file missing at {manifest_path}")
     elif len(model.manifest.entries) == 0:
         errors.append("Trace manifest has 0 entries")
+    elif prs is not None and slide_map is not None and baseline is not None:
+        errors.extend(validate_manifest_entries(manifest_path, prs, slide_map, baseline, wb=wb))
 
 
 def _validate_programmatic_layout(
@@ -134,8 +155,10 @@ def _validate_programmatic_layout(
 def check_governance_deck_traceability(
     model: GovernanceDeckModel,
     pptx_path: Path,
+    baseline: Optional[StartupKitBaseline] = None,
+    wb: Optional[WorkbookModel] = None,
 ) -> List[str]:
-    """Validate structural correctness, placeholder eradication, and traceability for Governance Deck (HTL-72)."""
+    """Validate structural correctness, placeholder eradication, and traceability for Governance Deck (HTL-72 / DCK-02)."""
     errors: List[str] = []
 
     if not pptx_path.exists():
@@ -150,10 +173,33 @@ def check_governance_deck_traceability(
     chunks_s14 = chunk_workstreams_for_deliverables_table(model.slide14.workstreams)
     total_s14_pages = len(chunks_s14)
     is_programmatic = _is_programmatic_contract(model.contract_type)
+    numeric_facts = extract_deck_numeric_facts(baseline) if baseline is not None else None
 
     if is_programmatic:
         _validate_programmatic_layout(prs, total_s14_pages, errors)
-        _check_manifest(pptx_path, model, errors)
+        offset = 14 + total_s14_pages
+        s14_deliv_indices = list(range(14, offset))
+        risk_idx = offset + 4
+        if baseline is not None:
+            errors.extend(check_programmatic_overview_stakeholders(prs, 13, baseline))
+            errors.extend(check_deliverables_ids_and_names(prs, s14_deliv_indices, baseline))
+            errors.extend(
+                check_risk_register_content(
+                    prs,
+                    risk_idx,
+                    baseline,
+                    numeric_facts=numeric_facts,
+                    check_dates=True,
+                )
+            )
+        prog_slide_map: Dict[int, List[int]] = {
+            1: [0],
+            11: [11],
+            14: s14_deliv_indices,
+            18: [risk_idx],
+            19: [offset + 5],
+        }
+        _check_manifest(pptx_path, model, errors, prs=prs, slide_map=prog_slide_map, baseline=baseline, wb=wb)
         return errors
 
     # --- Project Layout Branch ---
@@ -230,7 +276,34 @@ def check_governance_deck_traceability(
     # 11. Slide 20 (Next Steps) Validation
     _check_table_present(prs, 17 + total_s14_pages + total_s15_pages, "Next Steps", errors)
 
-    # 12. Companion Trace Manifest Validation
-    _check_manifest(pptx_path, model, errors)
+    # 12. DCK-02 content checks (B1 deliverables, B2 acceptance criteria, B3 risk register + dates) & manifest
+    s14_deliv_indices = list(range(14, 14 + total_s14_pages))
+    s15_ac_indices = list(range(14 + total_s14_pages, 14 + total_s14_pages + total_s15_pages))
+    risk_idx = 16 + total_s14_pages + total_s15_pages
+    if baseline is not None:
+        errors.extend(check_deliverables_ids_and_names(prs, s14_deliv_indices, baseline))
+        errors.extend(check_governance_acceptance_criteria_table(prs, s15_ac_indices, baseline, wb=wb))
+        errors.extend(
+            check_risk_register_content(
+                prs,
+                risk_idx,
+                baseline,
+                numeric_facts=numeric_facts,
+                check_dates=True,
+            )
+        )
+
+    proj_slide_map: Dict[int, List[int]] = {
+        1: [0],
+        11: [10],
+        13: [13],
+        14: s14_deliv_indices,
+        15: s15_ac_indices,
+        16: [14 + total_s14_pages + total_s15_pages],
+        17: [15 + total_s14_pages + total_s15_pages],
+        18: [risk_idx],
+        19: [17 + total_s14_pages + total_s15_pages],
+    }
+    _check_manifest(pptx_path, model, errors, prs=prs, slide_map=proj_slide_map, baseline=baseline, wb=wb)
 
     return errors
