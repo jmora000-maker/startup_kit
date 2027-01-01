@@ -16,11 +16,13 @@ Verifies:
    - Team Onboarding Deck: Programmatic template resolution and capacity fee framing.
 """
 
+from datetime import date
 from pathlib import Path
 import pptx
 import pytest
 
 from src.core.models import (
+    AWARD_DATE_SOURCE_STATED,
     StartupKitBaseline,
     ProjectStartupCharter,
     SOWInterpretationSummary,
@@ -95,6 +97,8 @@ def _create_mock_baseline(contract_type: str = "Programmatic") -> StartupKitBase
         dependencies_assumptions=deps,
         commercial_guardrails=guardrails,
         stakeholders=stakeholders,
+        sow_awarded_date=date(2026, 10, 19),
+        award_date_source=AWARD_DATE_SOURCE_STATED,
     )
 
 

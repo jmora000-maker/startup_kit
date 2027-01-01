@@ -15,6 +15,7 @@ import openpyxl
 import pytest
 
 from src.core.models import (
+    AWARD_DATE_SOURCE_STATED,
     CommunicationsPlanItem,
     Deliverable,
     GovernanceContext,
@@ -295,6 +296,8 @@ def _build_pge_baseline(deliverables=None) -> StartupKitBaseline:
         communications_plan=[c.model_copy(deep=True) for c in PGE_COMMS],
         author_name="Alex PMO",
         approver_name="Alex PMO",
+        sow_awarded_date=date(2026, 10, 29),
+        award_date_source=AWARD_DATE_SOURCE_STATED,
     )
     validate_and_repair_baseline(baseline)
     return baseline

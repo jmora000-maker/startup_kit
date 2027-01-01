@@ -1,6 +1,7 @@
 from datetime import date
 import pytest
 from src.core.models import (
+    AWARD_DATE_SOURCE_STATED,
     StartupKitBaseline,
     ProjectStartupCharter,
     GovernanceTier,
@@ -41,7 +42,9 @@ def test_htl_60_tier1_llm_synthesis_fields_used_directly():
         deliverables=[
             Deliverable(id="DEL-01", name="Portfolio Inventory"),
             Deliverable(id="DEL-02", name="Dependency Map"),
-        ]
+        ],
+        sow_awarded_date=date(2026, 10, 29),
+        award_date_source=AWARD_DATE_SOURCE_STATED,
     )
 
     s5 = build_slide5_model(baseline)

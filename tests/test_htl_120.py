@@ -1,8 +1,10 @@
 """Tests for HTL-120: Deliverable boilerplate suffix removal and Governance Deck dynamic pagination parity."""
 
+from datetime import date
 import pytest
 from src.config import strip_deliverable_boilerplate
 from src.core.models import (
+    AWARD_DATE_SOURCE_STATED,
     StartupKitBaseline,
     Deliverable,
     Milestone,
@@ -65,6 +67,8 @@ def test_htl_120_governance_deck_dynamic_pagination(tmp_path: Path):
             Milestone(id="M1", description="Sprint Cadence Delivery", external_date="2026-12-01"),
         ],
         deliverables=deliverables,
+        sow_awarded_date=date(2026, 11, 16),
+        award_date_source=AWARD_DATE_SOURCE_STATED,
     )
 
     client_model = build_client_deck_model(baseline)

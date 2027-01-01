@@ -4,9 +4,11 @@ Verifies that all agenda items on Slide 2, particularly the last item under PART
 have explicit formatting: font=Proxima Nova, size=11.0, bold=False.
 """
 
+from datetime import date
 from pathlib import Path
 import pptx
 from src.core.models import (
+    AWARD_DATE_SOURCE_STATED,
     StartupKitBaseline,
     ProjectStartupCharter,
     SOWInterpretationSummary,
@@ -66,6 +68,8 @@ def test_htl_125_agenda_slide2_next_steps_font_formatting(tmp_path: Path):
         dependencies_assumptions=deps,
         commercial_guardrails=guardrails,
         stakeholders=stakeholders,
+        sow_awarded_date=date(2026, 10, 19),
+        award_date_source=AWARD_DATE_SOURCE_STATED,
     )
 
     out_dir = tmp_path / "gov_deck_htl_125"

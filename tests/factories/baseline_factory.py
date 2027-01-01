@@ -8,6 +8,7 @@ without borrowing data or structure from any real client fixture.
 from datetime import date
 from typing import Any, Dict, List, Optional
 from src.core.models import (
+    AWARD_DATE_SOURCE_STATED,
     CommunicationsPlanItem,
     Deliverable,
     GovernanceContext,
@@ -188,6 +189,8 @@ def create_test_baseline(
         "sow_stories_catalogue": overrides.pop("sow_stories_catalogue", []),
         "author_name": "Alex PMO",
         "approver_name": "Alex PMO",
+        "sow_awarded_date": start_date,
+        "award_date_source": AWARD_DATE_SOURCE_STATED if start_date else None,
     }
     baseline_kwargs.update(overrides)
 

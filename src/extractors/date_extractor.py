@@ -8,23 +8,30 @@ from src.core.models import ExtractedDocument
 
 logger = logging.getLogger(__name__)
 
+_DATE_CAPTURE = r'([A-Za-z]+\s+\d{1,2},?\s*\d{4}|\d{4}-\d{2}-\d{2})'
+
 PREAMBLE_DATE_REGEX = re.compile(
-    r'(?:This\s+SOW|This\s+Statement\s+of\s+Work)\s+(?:becomes\s+effective|is\s+made\s+and\s+entered\s+into|is\s+entered\s+into)\s+(?:on|as\s+of)\s+([A-Za-z]+\s+\d{1,2},?\s*\d{4}|\d{4}-\d{2}-\d{2})',
+    r'(?:This\s+SOW|This\s+Statement\s+of\s+Work)(?:\s+#?\s*\d+)?'
+    r'(?:\s*\([^)]{0,40}\))?'
+    r'\s+(?:becomes\s+effective|is\s+made\s+and\s+entered\s+into|is\s+entered\s+into|is\s+executed|shall\s+(?:begin|commence|become\s+effective))'
+    r'\s+(?:on|as\s+of)\s+' + _DATE_CAPTURE,
     re.IGNORECASE
 )
 
 EFFECTIVE_DATE_LABEL_REGEX = re.compile(
-    r'\b(?:SOW\s+Effective\s+Date|Contract\s+Effective\s+Date|Execution\s+Date|Award\s+Date)[:\s]+([A-Za-z]+\s+\d{1,2},?\s*\d{4}|\d{4}-\d{2}-\d{2})',
+    r'\b(?:SOW\s+Effective\s+Date|Contract\s+Effective\s+Date|Execution\s+Date|Award\s+Date)[:\s]+' + _DATE_CAPTURE,
     re.IGNORECASE
 )
 
 START_DATE_STMT_REGEX = re.compile(
-    r'\b(?:Estimated\s+Start\s+Date|Project\s+Start\s+Date|Start\s+Date)[:\s]+([A-Za-z]+\s+\d{1,2},?\s*\d{4}|\d{4}-\d{2}-\d{2})',
+    r'\b(?:Estimated\s+Start\s+Date|Project\s+Start\s+Date|Start\s+Date)'
+    r'[:\s]+(?:(?:of|is)\s+|for\s+(?:the\s+)?(?:Services|Project|Work|Engagement|SOW)\s+(?:is|will\s+be|shall\s+be)\s+)?'
+    + _DATE_CAPTURE,
     re.IGNORECASE
 )
 
 END_DATE_STMT_REGEX = re.compile(
-    r'\b(?:Estimated\s+Completion\s+Date|Project\s+Completion\s+Date|Estimated\s+End\s+Date|Project\s+End\s+Date|Completion\s+Date|End\s+Date)[:\s]+([A-Za-z]+\s+\d{1,2},?\s*\d{4}|\d{4}-\d{2}-\d{2})',
+    r'\b(?:Estimated\s+Completion\s+Date|Project\s+Completion\s+Date|Estimated\s+End\s+Date|Project\s+End\s+Date|Completion\s+Date|End\s+Date)[:\s]+' + _DATE_CAPTURE,
     re.IGNORECASE
 )
 
