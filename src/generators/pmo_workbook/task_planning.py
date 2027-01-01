@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from collections import deque
 from datetime import date, timedelta
 from typing import Dict, List, Literal, Optional, Sequence, Set
@@ -28,6 +29,7 @@ from pydantic import BaseModel, Field, model_validator
 from src.config import config
 from src.core.interfaces import ILLMClient
 from src.core.models import Deliverable, Milestone
+from src.generators.deck_numeric_facts import extract_day_mentions
 from src.generators.pmo_workbook.dependency_extraction import _has_cycle
 
 logger = logging.getLogger(__name__)
@@ -125,13 +127,70 @@ class WindowCheckResult(BaseModel):
     scheduled_tasks: List[ScheduledTask] = Field(default_factory=list)
 
 
+class TaskPlanCritiqueResult(BaseModel):
+    """Structured LLM critique evaluating whether a converged task plan is genuinely deliverable-specific (SCH-10)."""
+
+    passed: bool = Field(
+        description="True only when all 4 specificity criteria pass without substantive issues."
+    )
+    summary: str = Field(
+        description="Concise 1-sentence verdict on the plan's specificity and fit for this deliverable."
+    )
+    entity_anchoring_ok: bool = Field(
+        description="True if tasks reference the deliverable's actual domain content (not just echoing its title/name)."
+    )
+    work_type_fit_ok: bool = Field(
+        description="True if tasks match the deliverable's actual work type without inappropriate boilerplate (e.g. 'unit test'/'demo' on non-software deliverables)."
+    )
+    acceptance_evidence_ok: bool = Field(
+        description="True if tasks plausibly produce and internally verify what acceptance_criteria and evidence_required call for."
+    )
+    rationale_quality_ok: bool = Field(
+        description="True if present task rationales explain deliverable-specific reasoning rather than generic boilerplate restating the task name."
+    )
+    findings: List[str] = Field(
+        default_factory=list,
+        description="Specific, actionable findings to fix when passed=False (empty when passed=True).",
+    )
+
+    def format_feedback(self) -> str:
+        lines: List[str] = []
+        if self.summary and self.summary.strip():
+            lines.append(f"- Critique summary: {self.summary.strip()}")
+        for f in self.findings:
+            if f and f.strip():
+                lines.append(f"- {f.strip()}")
+        if not self.findings:
+            failed_dims = []
+            if not self.entity_anchoring_ok:
+                failed_dims.append("entity/keyword anchoring")
+            if not self.work_type_fit_ok:
+                failed_dims.append("work-type fit / boilerplate")
+            if not self.acceptance_evidence_ok:
+                failed_dims.append("acceptance-criteria / evidence coverage")
+            if not self.rationale_quality_ok:
+                failed_dims.append("rationale specificity")
+            if failed_dims:
+                lines.append(
+                    f"- Address specificity issues in: {', '.join(failed_dims)}."
+                )
+        return "\n".join(lines)
+
+
 class TaskPlanEscalation(BaseModel):
-    """Actionable diagnostic record emitted when a deliverable's task plan fails to converge."""
+    """Actionable diagnostic record emitted when a deliverable's task plan fails to converge or triggers a quality signal."""
 
     deliverable_id: str
     deliverable_name: str
     milestone_id: str
-    reason: Literal["llm_unavailable", "llm_error", "schema_invalid", "window_infeasible", "missing_dates"]
+    reason: Literal[
+        "llm_unavailable",
+        "llm_error",
+        "schema_invalid",
+        "window_infeasible",
+        "missing_dates",
+        "critique_exhausted",
+    ]
     attempts: int
     available_working_days: Optional[int] = None
     window_start: Optional[date] = None
@@ -189,6 +248,10 @@ class DeliverableTaskPlanResult(BaseModel):
     provider_used: Optional[str] = None
     provider_matches_default: Optional[bool] = None
     provider_selection: Optional[str] = None
+    critique_result: Optional[TaskPlanCritiqueResult] = None
+    critique_attempts: int = 0
+    critique_escalations: List[TaskPlanEscalation] = Field(default_factory=list)
+    critique_notes: List[str] = Field(default_factory=list)
 
 
 class TaskPlanningError(RuntimeError):
@@ -212,6 +275,7 @@ CRITICAL RULES:
 - Return ONLY tasks, local task_id dependencies (`depends_on`), and P50/P80 working-day duration estimates.
 - NEVER include or invent calendar dates — dates are computed deterministically from your durations and dependencies.
 - Tailor every task name specifically to the deliverable's actual nature (e.g., discovery/strategy workshop, architecture design, legal/risk document, software build, integration, testing/UAT). Do NOT emit generic SDLC boilerplate like "unit test" or "demo" for non-software documents.
+- NEVER include the client review, acceptance, or sign-off period as a task inside the plan — the client review window is a downstream activity that runs AFTER submission. The plan must cover ONLY the work required to produce, internally verify, and submit the deliverable for review (do NOT count client review/acceptance days inside your P50/P80 critical path).
 - Respect the fixed working-day window: the P50 critical path (longest dependency chain using duration_p50_days) MUST fit within the available working days. Parallelize genuinely independent tasks when appropriate.
 - `depends_on` must be a valid acyclic DAG referencing only task_id values present in your `tasks` list.
 - For every task, `duration_p80_days >= duration_p50_days > 0`."""
@@ -225,7 +289,7 @@ DELIVERABLE:
 - Owner: {deliverable_owner}
 - Acceptance Criteria: {acceptance_criteria}
 - Evidence Required: {evidence_required}
-- Review Window (if stated in SOW): {review_window}
+- Review Window (informational only — downstream after submission, do NOT include as a task): {review_window}
 - Acceptance Mode: {acceptance_mode}
 
 MILESTONE CONTEXT:
@@ -239,7 +303,7 @@ LINKED WORK PACKAGES / SOW ITEMS:
 REQUIREMENTS:
 1. Echo `deliverable_id` as exact string "{deliverable_id}".
 2. Break the deliverable into concrete, deliverable-specific tasks (typically 3-7 tasks depending on window size and complexity).
-3. If `acceptance_mode` is "per-deliverable", include appropriate client review / feedback / acceptance steps suited to this deliverable type (e.g., stakeholder walkthrough/review for advisory docs, UAT/demo for software).
+3. Stop the plan at submission / readiness handover for client review (e.g., compile evidence pack and submit completion notice). Do NOT include the downstream client review, formal acceptance, or sign-off window as a task inside this plan, regardless of `acceptance_mode`.
 4. Express dependencies strictly using local `task_id` strings (e.g., "T1", "T2") in `depends_on`. No self-links, no unknown IDs, no cycles.
 5. Provide realistic `duration_p50_days` (median) and `duration_p80_days` (conservative, >= p50) in working days (fractions like 0.5 are allowed for tight windows).
 6. Ensure the P50 critical path fits within {available_days:.1f} working days.
@@ -324,13 +388,77 @@ def rollup_milestone_risk(deliverable_risks: Sequence[RiskLevel]) -> RiskLevel:
     return "LOW"
 
 
+_REVIEW_WINDOW_TASK_RE = re.compile(
+    r"\b(?:client\s+review|review\s+window|acceptance\s+review|milestone\s+acceptance|"
+    r"sign[-\s]?off|written\s+acceptance|formal\s+acceptance|formal\s+review|"
+    r"client\s+acceptance|acceptance\s+sign[-\s]?off)\b",
+    re.IGNORECASE,
+)
+
+_OUTSIDE_REVIEW_NOTE_RE = re.compile(
+    r"\b(?:outside|beyond|downstream|after\s+(?:this\s+plan|submission)|excluded|"
+    r"not\s+included|unrelated\s+to|separate\s+from|runs\s+under)\b",
+    re.IGNORECASE,
+)
+
+
+def parse_review_window_days(review_window: Optional[str]) -> Optional[int]:
+    """Parse business-day count from deliverable.review_window using shared deck_numeric_facts helper."""
+    if not review_window:
+        return None
+    mentions = extract_day_mentions(review_window)
+    if not mentions:
+        return None
+    days = mentions[0]
+    return days if days > 0 else None
+
+
+def find_review_window_violations(
+    plan: DeliverableTaskPlan,
+    review_window: Optional[str],
+) -> List[str]:
+    """Flag tasks that embed the downstream client review/acceptance window inside the plan.
+
+    A task is flagged when its name or rationale references client review / acceptance / sign-off
+    (ignoring rationales that explicitly note the review runs outside/downstream of the plan)
+    AND its P50 or P80 duration is close to the deliverable's stated review_window day count
+    (within max(1.0d, 20% of review_window)).
+    """
+    review_days = parse_review_window_days(review_window)
+    if review_days is None:
+        return []
+    tol = max(1.0, review_days * 0.2)
+    errors: List[str] = []
+    for task in plan.tasks:
+        tid = (task.task_id or "").strip()
+        name_text = task.name or ""
+        rat_text = task.rationale or ""
+        name_hit = bool(_REVIEW_WINDOW_TASK_RE.search(name_text))
+        rat_hit = bool(_REVIEW_WINDOW_TASK_RE.search(rat_text)) and not _OUTSIDE_REVIEW_NOTE_RE.search(rat_text)
+        if not (name_hit or rat_hit):
+            continue
+        near_p50 = abs(task.duration_p50_days - review_days) <= tol
+        near_p80 = abs(task.duration_p80_days - review_days) <= tol
+        if near_p50 or near_p80:
+            errors.append(
+                f"REVIEW WINDOW VIOLATION: Task '{tid}' ('{task.name}') appears to embed the downstream "
+                f"{review_days}-business-day client review/acceptance window inside the deliverable plan "
+                f"(P50={task.duration_p50_days:g}d, P80={task.duration_p80_days:g}d vs review_window={review_days}d). "
+                f"Remove the client review/acceptance/sign-off period from this plan — stop at production, "
+                f"internal verification, and submission/evidence handover."
+            )
+    return errors
+
+
 def validate_task_plan_structure(
     plan: DeliverableTaskPlan,
     expected_deliverable_id: str,
+    *,
+    review_window: Optional[str] = None,
 ) -> List[str]:
-    """Validate IDs, task uniqueness, references, durations, and acyclicity BEFORE CPM.
+    """Validate IDs, task uniqueness, references, durations, acyclicity, and review-window exclusion BEFORE CPM.
 
-    Reuses `_has_cycle()` from `dependency_extraction.py`.
+    Reuses `_has_cycle()` from `dependency_extraction.py` and `extract_day_mentions()` from `deck_numeric_facts.py`.
     """
     errors: List[str] = []
     exp_id = (expected_deliverable_id or "").strip()
@@ -385,6 +513,9 @@ def validate_task_plan_structure(
     if _has_cycle(edges):
         errors.append("Task dependency graph contains a cycle.")
 
+    if review_window:
+        errors.extend(find_review_window_violations(plan, review_window))
+
     return errors
 
 
@@ -426,22 +557,35 @@ def check_plan_against_window(
     expected_deliverable_id: str,
     *,
     deliverable_name: str = "",
+    review_window: Optional[str] = None,
     attempt: int = 1,
     max_attempts: int = 3,
 ) -> WindowCheckResult:
-    """Validate structure/cycles first, then run deterministic CPM against [deliv_start, deliv_finish]."""
+    """Validate structure/cycles/review-window exclusion first, then run deterministic CPM against [deliv_start, deliv_finish]."""
     window_days = working_days_between(deliv_start, deliv_finish)
     # Edge case: if a short SOW range falls entirely on a weekend, use the calendar span as fallback
     # so we don't divide/index into an empty list.
     effective_window_days = window_days if window_days else [deliv_start]
     available_days = len(window_days) if window_days else max(1, (deliv_finish - deliv_start).days + 1)
 
-    structural_errors = validate_task_plan_structure(plan, expected_deliverable_id)
+    structural_errors = validate_task_plan_structure(
+        plan,
+        expected_deliverable_id,
+        review_window=review_window,
+    )
     if structural_errors:
+        has_review_violation = any("REVIEW WINDOW VIOLATION" in e for e in structural_errors)
+        action_hint = (
+            "Remove any task that embeds the downstream client review/acceptance/sign-off window "
+            "(stop at production, internal verification, and submission/evidence handover) and ensure "
+            "`depends_on` forms a valid acyclic DAG referencing only valid task_ids in this plan."
+            if has_review_violation
+            else "Fix all structural/dependency errors so `depends_on` forms a valid acyclic DAG referencing only valid task_ids in this plan."
+        )
         violation_msg = (
             f"STRUCTURAL/GRAPH VIOLATION (Attempt {attempt}/{max_attempts}) for {expected_deliverable_id}:\n"
             + "\n".join(f"- {err}" for err in structural_errors)
-            + "\n- Action required: Fix all structural/dependency errors so `depends_on` forms a valid acyclic DAG referencing only valid task_ids in this plan."
+            + f"\n- Action required: {action_hint}"
         )
         return WindowCheckResult(
             fits_p50=False,
@@ -608,6 +752,147 @@ def _build_base_prompt(
     )
 
 
+TASK_PLAN_CRITIQUE_SYSTEM_PROMPT = """You are a senior PMO Quality Reviewer auditing a Level 4 WBS task plan for deliverable specificity (SCH-10).
+Evaluate the converged task plan against ONLY these 4 criteria:
+1. Entity/keyword anchoring (`entity_anchoring_ok`): Does the plan reference the deliverable's actual domain content (description, acceptance criteria, linked SOW items/work packages), rather than only echoing its name or using interchangeable generic steps?
+2. Work-type-mismatch / boilerplate detection (`work_type_fit_ok`): Are tasks free of generic SDLC boilerplate (such as "unit test", "code review", "PR", "demo", "deploy") on non-software/advisory/documentation deliverables, and does the task breakdown match the deliverable's actual work type?
+3. Acceptance-criteria / evidence coverage mapping (`acceptance_evidence_ok`): Do the tasks plausibly produce and internally verify what `acceptance_criteria` and `evidence_required` call for?
+4. Rationale non-genericness (`rationale_quality_ok`): Where `rationale` is present, does it state something specific to this deliverable (risk, dependency, constraint, acceptance criterion, data/environment detail) rather than generic boilerplate restating the task name?
+
+RULES:
+- Return `passed=True` when the plan is substantively tailored and satisfies all 4 criteria. Do NOT nitpick style, task count, or minor phrasing preferences.
+- Return `passed=False` ONLY for real genericness, boilerplate, mismatch, or coverage gaps, and provide concrete, actionable `findings` naming the task_id(s) and what to change.
+- Remember: the downstream client review/acceptance window is intentionally excluded from the plan — do NOT penalize a plan for stopping at submission/evidence handover."""
+
+TASK_PLAN_CRITIQUE_PROMPT_TEMPLATE = """Audit this converged task plan for deliverable specificity.
+
+DELIVERABLE:
+- ID: {deliverable_id}
+- Name: {deliverable_name}
+- Description: {deliverable_description}
+- Owner: {deliverable_owner}
+- Acceptance Criteria: {acceptance_criteria}
+- Evidence Required: {evidence_required}
+
+LINKED SOW ITEMS / WORK PACKAGES (context only):
+{context_block}
+
+PROPOSED TASK PLAN:
+{tasks_block}
+
+Return a `TaskPlanCritiqueResult` JSON evaluating all 4 criteria."""
+
+
+_GENERIC_TASK_NAME_RE = re.compile(
+    r"^\s*(?:do\s+work|execute\s+(?:project\s+)?tasks?|work\s+on\s+deliverable|"
+    r"complete\s+(?:the\s+)?deliverable|finalize\s+deliverable|review\s+work|"
+    r"generic\s+step|tbd|placeholder|todo|step\s+\d+)\s*\.?\s*$",
+    re.IGNORECASE,
+)
+
+_NON_SOFTWARE_DELIVERABLE_RE = re.compile(
+    r"\b(?:training\s+materials?|user\s+documentation|documentation|runbook|handbook|"
+    r"strategy|roadmap|assessment\s+report|executive\s+deck|presentation|governance|"
+    r"policy|charter|register|risk\s+log|communication\s+plan|advisory)\b",
+    re.IGNORECASE,
+)
+
+_SOFTWARE_DELIVERABLE_RE = re.compile(
+    r"\b(?:api|service|microservice|endpoint|frontend|backend|ui|component|app|"
+    r"application|pipeline|etl|migration|script|code|software|integration|auth|"
+    r"authentication|database|schema|infrastructure|terraform|ci/cd|platform)\b",
+    re.IGNORECASE,
+)
+
+_SDLC_BOILERPLATE_TASK_RE = re.compile(
+    r"\b(?:unit\s+tests?|pull\s+request|code\s+review|pr\s+merge|merge\s+pr|"
+    r"sprint\s+demo|compile\s+code|branch\s+merge)\b",
+    re.IGNORECASE,
+)
+
+
+def find_generic_boilerplate_violations(
+    plan: DeliverableTaskPlan,
+    deliverable: Deliverable,
+) -> List[str]:
+    """Free deterministic pre-check flagging blatantly generic names or SDLC boilerplate on non-software deliverables."""
+    findings: List[str] = []
+    deliv_text = f"{deliverable.name or ''} {deliverable.description or ''}"
+    is_non_software = bool(_NON_SOFTWARE_DELIVERABLE_RE.search(deliv_text)) and not bool(
+        _SOFTWARE_DELIVERABLE_RE.search(deliv_text)
+    )
+    for task in plan.tasks:
+        tid = (task.task_id or "").strip()
+        name = (task.name or "").strip()
+        if name and _GENERIC_TASK_NAME_RE.match(name):
+            findings.append(
+                f"GENERIC TASK NAME: Task '{tid}' ('{name}') is interchangeable boilerplate. "
+                f"Rename it to describe concrete work specific to {deliverable.id}."
+            )
+        if is_non_software and name and _SDLC_BOILERPLATE_TASK_RE.search(name):
+            findings.append(
+                f"WORK-TYPE MISMATCH: Task '{tid}' ('{name}') uses software-SDLC boilerplate "
+                f"for non-software deliverable {deliverable.id} ('{deliverable.name or deliverable.id}')."
+            )
+    return findings
+
+
+def _format_tasks_for_critique(plan: DeliverableTaskPlan) -> str:
+    lines: List[str] = []
+    for t in plan.tasks:
+        deps = ", ".join(t.depends_on) if t.depends_on else "none"
+        rat = (t.rationale or "").strip() or "(none)"
+        lines.append(
+            f"- {t.task_id} [{t.owner_role}] (P50={t.duration_p50_days:g}d, P80={t.duration_p80_days:g}d, deps={deps}): "
+            f"{t.name}\n  Rationale: {rat}"
+        )
+    return "\n".join(lines)
+
+
+def _critique_task_plan(
+    *,
+    plan: DeliverableTaskPlan,
+    deliverable: Deliverable,
+    llm_client: ILLMClient,
+    context_items: Optional[Sequence[str]] = None,
+) -> Optional[TaskPlanCritiqueResult]:
+    """Run a single structured LLM critique call evaluating SCH-10's 4-point specificity criteria."""
+    ctx_lines = [f"- {c.strip()}" for c in (context_items or []) if c and c.strip()]
+    context_block = "\n".join(ctx_lines) if ctx_lines else "None specified"
+    prompt = TASK_PLAN_CRITIQUE_PROMPT_TEMPLATE.format(
+        deliverable_id=deliverable.id,
+        deliverable_name=(deliverable.name or deliverable.description or deliverable.id).strip(),
+        deliverable_description=(deliverable.description or deliverable.name or "").strip(),
+        deliverable_owner=(deliverable.owner or "Talent PM").strip(),
+        acceptance_criteria=_format_acceptance_criteria(deliverable),
+        evidence_required=(deliverable.evidence_required or "Not specified").strip(),
+        context_block=context_block,
+        tasks_block=_format_tasks_for_critique(plan),
+    )
+    try:
+        result = llm_client.generate_structured(
+            prompt=prompt,
+            schema=TaskPlanCritiqueResult,
+            system_prompt=TASK_PLAN_CRITIQUE_SYSTEM_PROMPT,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "SCH-10 task-plan critique call failed for %s (proceeding without critique): %s: %s",
+            deliverable.id,
+            type(exc).__name__,
+            exc,
+        )
+        return None
+    if not isinstance(result, TaskPlanCritiqueResult):
+        logger.warning(
+            "SCH-10 task-plan critique returned unexpected type %s for %s (proceeding without critique).",
+            type(result).__name__,
+            deliverable.id,
+        )
+        return None
+    return result
+
+
 def _append_feedback(base_prompt: str, feedback: str) -> str:
     return (
         f"{base_prompt}\n\n"
@@ -625,12 +910,14 @@ def plan_deliverable_tasks(
     *,
     acceptance_mode: str = "per-deliverable",
     max_retries: Optional[int] = None,
+    max_critique_retries: Optional[int] = None,
     context_items: Optional[Sequence[str]] = None,
 ) -> DeliverableTaskPlanResult:
-    """Run the propose -> validate/CPM -> retry-with-feedback convergence loop for one deliverable.
+    """Run the propose -> validate/CPM -> post-convergence critique -> retry-with-feedback loop for one deliverable.
 
     Raises `TaskPlanningError` on missing dates, unavailable LLM client, hard LLM/schema failure,
-    or retry-cap exhaustion. Never falls back to a boilerplate template.
+    or structural/window retry-cap exhaustion. Critique-retry exhaustion escalates non-blockingly
+    via `critique_escalations`/`critique_notes` and proceeds with the last converged candidate.
     """
     d_name = (deliverable.name or deliverable.description or deliverable.id).strip()
 
@@ -675,6 +962,11 @@ def plan_deliverable_tasks(
 
     retries_limit = config.max_task_planning_retries if max_retries is None else max(0, int(max_retries))
     max_attempts = retries_limit + 1
+    critique_retries_limit = (
+        config.max_task_plan_critique_retries
+        if max_critique_retries is None
+        else max(0, int(max_critique_retries))
+    )
     base_prompt = _build_base_prompt(
         deliverable=deliverable,
         milestone=milestone,
@@ -691,12 +983,23 @@ def plan_deliverable_tasks(
     last_p50: Optional[float] = None
     last_p80: Optional[float] = None
 
-    for attempt in range(1, max_attempts + 1):
+    attempt = 0
+    attempt_limit = max_attempts
+    critique_attempts = 0
+    critique_retries_used = 0
+    last_critique_result: Optional[TaskPlanCritiqueResult] = None
+    last_critique_findings: List[str] = []
+    last_converged_plan: Optional[DeliverableTaskPlan] = None
+    last_converged_check: Optional[WindowCheckResult] = None
+    last_converged_attempt: int = 0
+
+    while attempt < attempt_limit:
+        attempt += 1
         prompt = base_prompt if last_feedback is None else _append_feedback(base_prompt, last_feedback)
         logger.info(
             "SCH-07 task planning attempt %d/%d for %s (%s, window=%d wd)",
             attempt,
-            max_attempts,
+            attempt_limit,
             deliverable.id,
             milestone.id,
             available_days,
@@ -712,13 +1015,13 @@ def plan_deliverable_tasks(
             err_msg = f"{type(exc).__name__}: {exc}"
             last_violations = [err_msg]
             last_feedback = (
-                f"LLM/SCHEMA ERROR (Attempt {attempt}/{max_attempts}): {err_msg}\n"
+                f"LLM/SCHEMA ERROR (Attempt {attempt}/{attempt_limit}): {err_msg}\n"
                 f"Return a valid DeliverableTaskPlan JSON matching the schema with P50 critical path <= {available_days:.1f} working days."
             )
             logger.warning(
                 "SCH-07 task planning attempt %d/%d failed for %s: %s",
                 attempt,
-                max_attempts,
+                attempt_limit,
                 deliverable.id,
                 err_msg,
             )
@@ -728,7 +1031,7 @@ def plan_deliverable_tasks(
             last_reason = "schema_invalid"
             err_msg = f"Expected DeliverableTaskPlan, received {type(raw_plan).__name__}."
             last_violations = [err_msg]
-            last_feedback = f"SCHEMA ERROR (Attempt {attempt}/{max_attempts}): {err_msg}"
+            last_feedback = f"SCHEMA ERROR (Attempt {attempt}/{attempt_limit}): {err_msg}"
             continue
 
         check = check_plan_against_window(
@@ -737,31 +1040,124 @@ def plan_deliverable_tasks(
             deliv_finish=deliv_finish,
             expected_deliverable_id=deliverable.id,
             deliverable_name=d_name,
+            review_window=deliverable.review_window,
             attempt=attempt,
-            max_attempts=max_attempts,
+            max_attempts=attempt_limit,
         )
         last_p50 = check.critical_path_p50_days if not check.structural_errors else last_p50
         last_p80 = check.critical_path_p80_days if not check.structural_errors else last_p80
 
         if check.fits_p50 and not check.structural_errors:
+            last_converged_plan = raw_plan
+            last_converged_check = check
+            last_converged_attempt = attempt
+
             provider_info = getattr(llm_client, "last_provider_info", None) or {}
             provider_used = provider_info.get("provider") or getattr(llm_client, "primary_provider", None)
             provider_matches_default = provider_info.get("matches_default")
             provider_selection = provider_info.get("selection")
-            logger.info(
-                "SCH-07 converged for %s in %d/%d attempt(s): %d tasks, P50=%.1fd, P80=%.1fd, window=%dd, risk=%s "
-                "(provider=%s, matches_default=%s, selection=%s)",
+
+            # SCH-10: free deterministic boilerplate pre-check + post-convergence LLM critique
+            det_findings = find_generic_boilerplate_violations(raw_plan, deliverable)
+            critique_result = _critique_task_plan(
+                plan=raw_plan,
+                deliverable=deliverable,
+                llm_client=llm_client,
+                context_items=context_items,
+            )
+            if critique_result is not None:
+                critique_attempts += 1
+                last_critique_result = critique_result
+
+            critique_failed = bool(det_findings) or (
+                critique_result is not None and not critique_result.passed
+            )
+            if not critique_failed:
+                logger.info(
+                    "SCH-07 converged for %s in %d/%d attempt(s) (critique_attempts=%d, passed): %d tasks, "
+                    "P50=%.1fd, P80=%.1fd, window=%dd, risk=%s (provider=%s, matches_default=%s, selection=%s)",
+                    deliverable.id,
+                    attempt,
+                    attempt_limit,
+                    critique_attempts,
+                    len(raw_plan.tasks),
+                    check.critical_path_p50_days,
+                    check.critical_path_p80_days,
+                    check.available_working_days,
+                    check.risk_flag,
+                    provider_used,
+                    provider_matches_default,
+                    provider_selection,
+                )
+                return DeliverableTaskPlanResult(
+                    deliverable_id=deliverable.id,
+                    plan=raw_plan,
+                    check=check,
+                    attempts=attempt,
+                    provider_used=provider_used,
+                    provider_matches_default=provider_matches_default,
+                    provider_selection=provider_selection,
+                    critique_result=critique_result,
+                    critique_attempts=critique_attempts,
+                )
+
+            # Collect actionable critique feedback
+            combined_findings = list(det_findings)
+            if critique_result is not None and not critique_result.passed:
+                if critique_result.findings:
+                    combined_findings.extend(f.strip() for f in critique_result.findings if f and f.strip())
+                else:
+                    combined_findings.append(critique_result.summary.strip())
+            last_critique_findings = combined_findings
+
+            if critique_retries_used < critique_retries_limit:
+                critique_retries_used += 1
+                attempt_limit = max(attempt_limit, attempt + 1)
+                feedback_lines = [f"- {f}" for f in combined_findings]
+                if critique_result is not None and not critique_result.passed and critique_result.summary:
+                    feedback_lines.insert(0, f"- Critique summary: {critique_result.summary.strip()}")
+                last_feedback = (
+                    f"SPECIFICITY/QUALITY CRITIQUE FAILED (Critique retry {critique_retries_used}/{critique_retries_limit}) "
+                    f"for {deliverable.id}:\n"
+                    + "\n".join(feedback_lines)
+                    + "\n- Action required: Revise tasks and rationales to be specifically anchored to this deliverable's "
+                    f"domain content, work type, acceptance criteria, and evidence requirements while keeping the P50 critical path "
+                    f"<= {available_days:.1f} working days."
+                )
+                logger.warning(
+                    "SCH-10 critique rejected %s on attempt %d (retrying %d/%d): %s",
+                    deliverable.id,
+                    attempt,
+                    critique_retries_used,
+                    critique_retries_limit,
+                    "; ".join(combined_findings),
+                )
+                continue
+
+            # Critique retry budget exhausted — escalate non-blockingly and proceed with this converged plan.
+            esc = TaskPlanEscalation(
+                deliverable_id=deliverable.id,
+                deliverable_name=d_name,
+                milestone_id=milestone.id,
+                reason="critique_exhausted",
+                attempts=attempt,
+                available_working_days=available_days,
+                window_start=deliv_start,
+                window_finish=deliv_finish,
+                last_p50_days=check.critical_path_p50_days,
+                last_p80_days=check.critical_path_p80_days,
+                last_violations=combined_findings,
+                recommended_actions=[
+                    f"Review tasks for {deliverable.id} in Fact Review for specificity and acceptance-criteria coverage",
+                    "Refine deliverable description, acceptance criteria, or evidence requirements if overly generic",
+                ],
+            )
+            esc_note = esc.format_note()
+            logger.warning(
+                "SCH-10 critique budget exhausted for %s after %d critique attempt(s); proceeding with last converged plan. %s",
                 deliverable.id,
-                attempt,
-                max_attempts,
-                len(raw_plan.tasks),
-                check.critical_path_p50_days,
-                check.critical_path_p80_days,
-                check.available_working_days,
-                check.risk_flag,
-                provider_used,
-                provider_matches_default,
-                provider_selection,
+                critique_attempts,
+                esc_note,
             )
             return DeliverableTaskPlanResult(
                 deliverable_id=deliverable.id,
@@ -771,6 +1167,10 @@ def plan_deliverable_tasks(
                 provider_used=provider_used,
                 provider_matches_default=provider_matches_default,
                 provider_selection=provider_selection,
+                critique_result=critique_result,
+                critique_attempts=critique_attempts,
+                critique_escalations=[esc],
+                critique_notes=[esc_note],
             )
 
         if check.structural_errors:
@@ -787,9 +1187,50 @@ def plan_deliverable_tasks(
         logger.warning(
             "SCH-07 attempt %d/%d rejected for %s: %s",
             attempt,
-            max_attempts,
+            attempt_limit,
             deliverable.id,
             "; ".join(last_violations),
+        )
+
+    # If a critique-triggered retry itself failed to converge structurally/within window,
+    # fall back to the earlier converged candidate and escalate non-blockingly.
+    if last_converged_plan is not None and last_converged_check is not None:
+        esc = TaskPlanEscalation(
+            deliverable_id=deliverable.id,
+            deliverable_name=d_name,
+            milestone_id=milestone.id,
+            reason="critique_exhausted",
+            attempts=attempt,
+            available_working_days=available_days,
+            window_start=deliv_start,
+            window_finish=deliv_finish,
+            last_p50_days=last_converged_check.critical_path_p50_days,
+            last_p80_days=last_converged_check.critical_path_p80_days,
+            last_violations=last_critique_findings or last_violations,
+            recommended_actions=[
+                f"Review tasks for {deliverable.id} in Fact Review for specificity and acceptance-criteria coverage",
+            ],
+        )
+        esc_note = esc.format_note()
+        logger.warning(
+            "SCH-10 critique retry for %s failed structural/window check; keeping converged attempt %d. %s",
+            deliverable.id,
+            last_converged_attempt,
+            esc_note,
+        )
+        provider_info = getattr(llm_client, "last_provider_info", None) or {}
+        return DeliverableTaskPlanResult(
+            deliverable_id=deliverable.id,
+            plan=last_converged_plan,
+            check=last_converged_check,
+            attempts=attempt,
+            provider_used=provider_info.get("provider") or getattr(llm_client, "primary_provider", None),
+            provider_matches_default=provider_info.get("matches_default"),
+            provider_selection=provider_info.get("selection"),
+            critique_result=last_critique_result,
+            critique_attempts=critique_attempts,
+            critique_escalations=[esc],
+            critique_notes=[esc_note],
         )
 
     # Retry cap exhausted — fail closed with actionable diagnostics (NO fallback template).

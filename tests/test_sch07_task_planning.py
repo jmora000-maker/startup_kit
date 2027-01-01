@@ -16,11 +16,15 @@ from src.core.models import (
 )
 from src.generators.pmo_workbook.builder import build_workbook_model
 from src.generators.pmo_workbook.task_planning import (
+    TASK_PLANNING_PROMPT_TEMPLATE,
+    TASK_PLANNING_SYSTEM_PROMPT,
     DeliverableTaskPlan,
     PlannedTask,
     TaskPlanningError,
     check_plan_against_window,
     compute_deliverable_risk_flag,
+    find_review_window_violations,
+    parse_review_window_days,
     plan_deliverable_tasks,
     rollup_milestone_risk,
     validate_task_plan_structure,
@@ -285,3 +289,147 @@ def test_missing_dates_escalation_note_exposes_window_dates(
     note = exc_info.value.escalation_notes[0]
     assert "missing_dates after 0 attempt(s)." in note
     assert expected_window in note
+
+
+def test_review_window_prompt_rules_present():
+    assert "NEVER include the client review, acceptance, or sign-off period as a task" in TASK_PLANNING_SYSTEM_PROMPT
+    assert "informational only" in TASK_PLANNING_PROMPT_TEMPLATE
+    assert "Do NOT include the downstream client review, formal acceptance, or sign-off window" in TASK_PLANNING_PROMPT_TEMPLATE
+
+
+def test_review_window_violation_detection_and_no_false_positives():
+    assert parse_review_window_days("10 business days from notice of milestone completion") == 10
+    assert parse_review_window_days("5 working days") == 5
+    assert parse_review_window_days("Not specified") is None
+    assert parse_review_window_days(None) is None
+
+    # Embedded 10-day review window (DEL-11/DEL-15 pattern) MUST be flagged
+    bad_plan = DeliverableTaskPlan(
+        deliverable_id="DEL-01",
+        tasks=[
+            PlannedTask(
+                task_id="T1",
+                name="Build validation scripts",
+                owner_role="Data Engineer",
+                depends_on=[],
+                duration_p50_days=10.0,
+                duration_p80_days=12.0,
+                rationale="Core engineering effort unrelated to review window.",
+            ),
+            PlannedTask(
+                task_id="T2",
+                name="Client review and milestone acceptance sign-off (10 business day review window)",
+                owner_role="Delivery Manager",
+                depends_on=["T1"],
+                duration_p50_days=8.0,
+                duration_p80_days=10.0,
+                rationale="SOW grants 10 business days for client review.",
+            ),
+            PlannedTask(
+                task_id="T3",
+                name="Compile evidence pack and submit completion notice for acceptance",
+                owner_role="Talent PM",
+                depends_on=["T1"],
+                duration_p50_days=2.0,
+                duration_p80_days=3.0,
+                rationale="Handover before downstream 10-business-day client review.",
+            ),
+        ],
+    )
+    errs = find_review_window_violations(bad_plan, "10 business days from notice of milestone completion")
+    assert len(errs) == 1
+    assert "REVIEW WINDOW VIOLATION" in errs[0]
+    assert "T2" in errs[0]
+    assert "10-business-day" in errs[0]
+
+    # validate_task_plan_structure surfaces the violation when review_window is supplied
+    struct_errs = validate_task_plan_structure(
+        bad_plan,
+        "DEL-01",
+        review_window="10 business days from notice of milestone completion",
+    )
+    assert any("REVIEW WINDOW VIOLATION" in e and "T2" in e for e in struct_errs)
+
+    # Without review_window, short submission tasks and engineering tasks stay clean
+    clean_plan = DeliverableTaskPlan(
+        deliverable_id="DEL-01",
+        tasks=[bad_plan.tasks[0], bad_plan.tasks[2]],
+    )
+    assert find_review_window_violations(clean_plan, "10 business days from notice of milestone completion") == []
+
+
+def test_review_window_violation_triggers_retry_and_converges():
+    prompts = []
+    client = MockLLMClient()
+    attempts = [
+        DeliverableTaskPlan(
+            deliverable_id="DEL-01",
+            tasks=[
+                PlannedTask(
+                    task_id="T1",
+                    name="Build MTA Store validation scripts",
+                    owner_role="Data Engineer",
+                    depends_on=[],
+                    duration_p50_days=5.0,
+                    duration_p80_days=7.0,
+                ),
+                PlannedTask(
+                    task_id="T2",
+                    name="Run sign-off walkthrough and support client acceptance review",
+                    owner_role="Delivery Manager",
+                    depends_on=["T1"],
+                    duration_p50_days=10.0,
+                    duration_p80_days=10.0,
+                    rationale="Includes the 10 business day SOW review window.",
+                ),
+            ],
+        ),
+        DeliverableTaskPlan(
+            deliverable_id="DEL-01",
+            tasks=[
+                PlannedTask(
+                    task_id="T1",
+                    name="Build MTA Store validation scripts",
+                    owner_role="Data Engineer",
+                    depends_on=[],
+                    duration_p50_days=5.0,
+                    duration_p80_days=7.0,
+                ),
+                PlannedTask(
+                    task_id="T2",
+                    name="Compile validation summary report and submit milestone completion notice",
+                    owner_role="Talent PM",
+                    depends_on=["T1"],
+                    duration_p50_days=2.0,
+                    duration_p80_days=3.0,
+                    rationale="Stops at submission; client review runs downstream.",
+                ),
+            ],
+        ),
+    ]
+
+    def respond(prompt: str) -> DeliverableTaskPlan:
+        prompts.append(prompt)
+        return attempts[len(prompts) - 1]
+
+    client.set_response(DeliverableTaskPlan, respond)
+    baseline = _make_baseline()
+    baseline.deliverables[0] = baseline.deliverables[0].model_copy(
+        update={"review_window": "10 business days from notice of milestone completion"}
+    )
+    res = plan_deliverable_tasks(
+        deliverable=baseline.deliverables[0],
+        milestone=baseline.milestones[0],
+        deliv_start=date(2026, 10, 5),
+        deliv_finish=date(2026, 10, 30),  # 20 working days
+        llm_client=client,
+        acceptance_mode="per-milestone",
+        max_retries=2,
+    )
+    assert res.attempts == 2
+    assert len(prompts) == 2
+    assert "REVIEW WINDOW VIOLATION" in prompts[1]
+    assert "T2" in prompts[1]
+    assert "Remove the client review/acceptance/sign-off period" in prompts[1]
+    assert res.check.critical_path_p50_days == 7.0
+    assert res.check.risk_flag == "LOW"
