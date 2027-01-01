@@ -244,6 +244,7 @@ class AppConfig:
     max_extraction_retries: int = int(os.getenv("MAX_EXTRACTION_RETRIES", "2"))
     max_scope_baseline_retries: int = int(os.getenv("MAX_SCOPE_BASELINE_RETRIES", "2"))
     max_task_planning_retries: int = int(os.getenv("MAX_TASK_PLANNING_RETRIES", "2"))
+    max_deck_retries: int = int(os.getenv("MAX_DECK_RETRIES", "2"))
     llm_cache_mode: str = _clean_env_str(os.getenv("LLM_CACHE_MODE"), "off").lower()
     llm_cache_dir: Path = Path(os.getenv("LLM_CACHE_DIR", "tests/fixtures/llm_cache"))
     # HTL-13: which ReviewStorage backend a paused review run is persisted through, mirroring

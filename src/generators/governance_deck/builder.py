@@ -17,6 +17,10 @@ from src.generators.client_deck.builder import (
     build_slide12_model as client_build_slide12_model,
     build_slide15_model as client_build_slide15_model,
 )
+from src.generators.client_deck.spec import (
+    Slide5Model as ClientSlide5Model,
+    Slide6Model as ClientSlide6Model,
+)
 from src.generators.governance_deck.spec import (
     AcceptanceCardData,
     AcceptanceCriterionRow,
@@ -69,9 +73,16 @@ def build_slide11_model(baseline: StartupKitBaseline) -> Slide11ChangeMatrixMode
 def build_slide13_model(
     baseline: StartupKitBaseline,
     llm_client: Optional[ILLMClient] = None,
+    *,
+    client_slide5: Optional[ClientSlide5Model] = None,
+    escalation_notes: Optional[List[str]] = None,
 ) -> Slide13WhyModel:
     """Build Slide 13 model (Why We're Here) reusing client deck slide 5 extraction (HTL-72)."""
-    s5 = client_build_slide5_model(baseline, llm_client=llm_client)
+    s5 = client_slide5 if client_slide5 is not None else client_build_slide5_model(
+        baseline,
+        llm_client=llm_client,
+        escalation_notes=escalation_notes,
+    )
     return Slide13WhyModel(
         why_are_we_doing_this=s5.why_are_we_doing_this,
         what_problem_are_we_solving=s5.what_problem_are_we_solving,
@@ -83,9 +94,17 @@ def build_slide14_model(
     baseline: StartupKitBaseline,
     llm_client: Optional[ILLMClient] = None,
     wb: Optional[WorkbookModel] = None,
+    *,
+    client_slide6: Optional[ClientSlide6Model] = None,
+    escalation_notes: Optional[List[str]] = None,
 ) -> Slide14DeliverModel:
     """Build Slide 14 model (What We Will Deliver) reusing client deck slide 6 extraction (HTL-72)."""
-    s6 = client_build_slide6_model(baseline, llm_client=llm_client, wb=wb)
+    s6 = client_slide6 if client_slide6 is not None else client_build_slide6_model(
+        baseline,
+        llm_client=llm_client,
+        wb=wb,
+        escalation_notes=escalation_notes,
+    )
     ws_blocks = [
         WorkstreamBlock(
             title=ws.title,
@@ -1052,15 +1071,29 @@ def build_governance_deck_model(
     baseline: StartupKitBaseline,
     wb: Optional[WorkbookModel] = None,
     llm_client: Optional[ILLMClient] = None,
+    client_slide5: Optional[ClientSlide5Model] = None,
+    client_slide6: Optional[ClientSlide6Model] = None,
 ) -> GovernanceDeckModel:
     """Complete builder transforming StartupKitBaseline into GovernanceDeckModel with 19-slide trace manifest (HTL-72)."""
     project_name = baseline.project_name or "Project Baseline"
     manifest = GovernanceDeckTraceManifest(project_name=project_name)
+    condensation_notes: List[str] = []
 
     slide1 = build_slide1_model(baseline)
     slide11 = build_slide11_model(baseline)
-    slide13 = build_slide13_model(baseline, llm_client=llm_client)
-    slide14 = build_slide14_model(baseline, llm_client=llm_client, wb=wb)
+    slide13 = build_slide13_model(
+        baseline,
+        llm_client=llm_client,
+        client_slide5=client_slide5,
+        escalation_notes=condensation_notes,
+    )
+    slide14 = build_slide14_model(
+        baseline,
+        llm_client=llm_client,
+        wb=wb,
+        client_slide6=client_slide6,
+        escalation_notes=condensation_notes,
+    )
     slide14_overview = build_slide14_overview_model(baseline)
     slide15 = build_slide15_model(baseline, wb=wb)
     slide16 = build_slide16_model(baseline)
@@ -1402,4 +1435,5 @@ def build_governance_deck_model(
         slide18=slide18,
         slide19=slide19,
         manifest=manifest,
+        condensation_escalation_notes=condensation_notes,
     )

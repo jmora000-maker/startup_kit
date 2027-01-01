@@ -8,6 +8,10 @@ from typing import Optional
 from src.core.interfaces import ILLMClient
 from src.core.models import StartupKitBaseline
 from src.generators.formatting import sanitize_filename
+from src.generators.client_deck.spec import (
+    Slide5Model as ClientSlide5Model,
+    Slide6Model as ClientSlide6Model,
+)
 from src.generators.client_deck.writer import chunk_workstreams_for_deliverables_table
 from src.generators.governance_deck.builder import build_governance_deck_model
 from src.generators.governance_deck.spec import GovernanceDeckModel
@@ -37,13 +41,21 @@ def export_governance_deck(
     client_template_path: Optional[Path] = None,
     wb: Optional[WorkbookModel] = None,
     llm_client: Optional[ILLMClient] = None,
+    client_slide5: Optional[ClientSlide5Model] = None,
+    client_slide6: Optional[ClientSlide6Model] = None,
 ) -> GovernanceDeckResult:
     """Build and save {Project_Name}_PS_Governance_Kickoff.pptx and trace manifest into output_dir (HTL-72 / HTL-100)."""
     output_dir.mkdir(parents=True, exist_ok=True)
     clean_name = sanitize_filename(baseline.project_name)
     target_path = output_dir / f"{clean_name}_PS_Governance_Kickoff.pptx"
 
-    model = build_governance_deck_model(baseline, wb=wb, llm_client=llm_client)
+    model = build_governance_deck_model(
+        baseline,
+        wb=wb,
+        llm_client=llm_client,
+        client_slide5=client_slide5,
+        client_slide6=client_slide6,
+    )
     saved_path = write_governance_deck(
         model,
         target_path,

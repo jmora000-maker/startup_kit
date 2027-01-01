@@ -826,19 +826,9 @@ class StartupKitController:
             if will_run_slides or will_run_client:
                 _set_artifact("deck", ArtifactState(status="running"))
 
-            if will_run_slides:
-                progress("generating", "PS Governance Kickoff")
-                logger.info("Exporting PS Governance Kickoff Deck to %s", out_path)
-                try:
-                    deck_result = export_governance_deck(baseline, out_path, wb=wb_model, llm_client=self.llm_client)
-                    written_paths.append(deck_result.file_path)
-                    written_paths.append(deck_result.manifest_path)
-                    deck_files[deck_result.file_path.name] = str(deck_result.file_path)
-                    deck_files[deck_result.manifest_path.name] = str(deck_result.manifest_path)
-                except Exception as exc:  # noqa: BLE001
-                    logger.exception("PS Governance Kickoff Deck generation failed: %s", exc)
-                    deck_errors.append(f"PS Governance Kickoff Deck failed: {exc}")
-                    deck_notes.append(f"PS Governance Kickoff Deck failed: {exc}")
+            shared_slide5 = None
+            shared_slide6 = None
+            condensation_notes: List[str] = []
 
             if will_run_client:
                 progress("generating", "Client Kickoff Deck")
@@ -849,10 +839,40 @@ class StartupKitController:
                     written_paths.append(client_deck_result.manifest_path)
                     deck_files[client_deck_result.file_path.name] = str(client_deck_result.file_path)
                     deck_files[client_deck_result.manifest_path.name] = str(client_deck_result.manifest_path)
+                    if client_deck_result.model is not None:
+                        shared_slide5 = client_deck_result.model.slide5
+                        shared_slide6 = client_deck_result.model.slide6
+                        condensation_notes.extend(client_deck_result.model.condensation_escalation_notes or [])
                 except Exception as exc:  # noqa: BLE001
                     logger.exception("Client Kickoff Deck generation failed: %s", exc)
                     deck_errors.append(f"Client Kickoff Deck failed: {exc}")
                     deck_notes.append(f"Client Kickoff Deck failed: {exc}")
+
+            if will_run_slides:
+                progress("generating", "PS Governance Kickoff")
+                logger.info("Exporting PS Governance Kickoff Deck to %s", out_path)
+                try:
+                    deck_result = export_governance_deck(
+                        baseline,
+                        out_path,
+                        wb=wb_model,
+                        llm_client=self.llm_client,
+                        client_slide5=shared_slide5,
+                        client_slide6=shared_slide6,
+                    )
+                    written_paths.append(deck_result.file_path)
+                    written_paths.append(deck_result.manifest_path)
+                    deck_files[deck_result.file_path.name] = str(deck_result.file_path)
+                    deck_files[deck_result.manifest_path.name] = str(deck_result.manifest_path)
+                    if deck_result.model is not None:
+                        condensation_notes.extend(deck_result.model.condensation_escalation_notes or [])
+                except Exception as exc:  # noqa: BLE001
+                    logger.exception("PS Governance Kickoff Deck generation failed: %s", exc)
+                    deck_errors.append(f"PS Governance Kickoff Deck failed: {exc}")
+                    deck_notes.append(f"PS Governance Kickoff Deck failed: {exc}")
+
+            if condensation_notes:
+                deck_notes.extend(condensation_notes)
 
             any_blocked = slides_blocked or client_deck_blocked
             if not deck_files and any_blocked and not deck_errors:
@@ -867,6 +887,16 @@ class StartupKitController:
                         files=deck_files,
                         notes=deck_notes,
                         risk_flag="partial_failure" if deck_errors else "blocked_partial",
+                    ),
+                )
+            elif condensation_notes:
+                _set_artifact(
+                    "deck",
+                    ArtifactState(
+                        status="complete",
+                        files=deck_files,
+                        notes=deck_notes,
+                        risk_flag="condensation_fallback",
                     ),
                 )
             else:

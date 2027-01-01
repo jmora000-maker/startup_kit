@@ -178,3 +178,4 @@ class GovernanceDeckModel:
     slide16: Slide16AcceptanceNarrativeModel = field(default_factory=Slide16AcceptanceNarrativeModel)
     slide17: Slide17ApproachModel = field(default_factory=Slide17ApproachModel)
     manifest: GovernanceDeckTraceManifest = field(default_factory=lambda: GovernanceDeckTraceManifest(project_name=""))
+    condensation_escalation_notes: List[str] = field(default_factory=list)

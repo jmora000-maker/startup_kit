@@ -4,12 +4,13 @@ Reuses the proven character-width and line-height heuristics established in
 src/generators/onboarding_deck/layout.py (DECK-21).
 """
 
+from dataclasses import dataclass
 import logging
 import math
 import os
 import re
 import textwrap
-from typing import Optional, Sequence, Tuple
+from typing import Callable, List, Optional, Sequence, Tuple
 
 from src.core.interfaces import ILLMClient
 from src.config import config
@@ -26,6 +27,311 @@ from src.generators.onboarding_deck.layout import (
 logger = logging.getLogger(__name__)
 
 BOLD_CHAR_WIDTH_FACTOR = 0.58
+
+# DCK-03: Generic filler / boilerplate phrases flagged ONLY when introduced by LLM condensation
+# (i.e., present in candidate output and absent from pre-condensation source text).
+_GENERIC_CONDENSATION_PHRASES: Tuple[str, ...] = (
+    "lorem ipsum",
+    "[insert",
+    "<placeholder>",
+    "synergistic",
+    "best-in-class",
+    "cutting-edge",
+    "holistic approach",
+    "leverage synergies",
+    "end-to-end solution",
+    "world-class",
+    "seamless integration",
+    "drive value",
+    "transformative solution",
+    "maximize roi",
+    "digital transformation journey",
+)
+
+# Tokens that look like uppercase acronyms but are too generic to treat as dropped fact anchors.
+_IGNORED_ACRONYM_ANCHORS = frozenset({"AI", "IT", "OK", "OR", "US", "UK", "EU", "TO", "IN", "ON", "AT", "BY", "OF", "AS", "IS", "AN", "BE", "NO", "SO", "UP", "ID", "VS"})
+
+_NUMBER_TOKEN_RE = re.compile(r"(?:\$|€|£|¥)?\d+(?:,\d{3})*(?:\.\d+)?%?")
+_ACRONYM_TOKEN_RE = re.compile(r"\b[A-Z][A-Z0-9&]{1,}(?:-[A-Z0-9]+)*\b")
+_CONDENSATION_SYSTEM_PROMPT = "You are a senior delivery director rewriting slide content."
+
+
+@dataclass(frozen=True)
+class DeckCondensationFinding:
+    """Single DCK-03 self-critique finding on an LLM-condensed deck narrative field."""
+
+    check_id: str
+    field_name: str
+    category: str
+    message: str
+    retryable: bool = True
+
+
+def _extract_numeric_tokens(text: str) -> set[str]:
+    """Extract normalized numeric/currency/percentage tokens for condensation fidelity checking."""
+    return {m.replace(",", "").lower() for m in _NUMBER_TOKEN_RE.findall(text or "")}
+
+
+def _extract_anchor_acronyms(text: str) -> set[str]:
+    """Extract high-signal uppercase acronyms/abbreviations (e.g. OCP, AWS, PG&E, SLA, TCO)."""
+    return {
+        tok
+        for tok in _ACRONYM_TOKEN_RE.findall(text or "")
+        if tok not in _IGNORED_ACRONYM_ANCHORS and len(tok) >= 2
+    }
+
+
+def critique_condensed_text(
+    source_text: str,
+    candidate_text: str,
+    *,
+    field_name: str,
+    max_chars: int,
+) -> List[DeckCondensationFinding]:
+    """Run DCK-03 self-critique checks on an LLM-condensed narrative against its pre-condensation input.
+
+    Attribution rule: only flags defects introduced by the condensation rewrite itself (length overflow,
+    incomplete/ellipsis truncation, introduced numeric mismatch, introduced generic filler phrasing, or
+    complete loss of high-signal anchor acronyms/numbers from source_text).
+    """
+    findings: List[DeckCondensationFinding] = []
+    source = str(source_text or "").strip()
+    cand = str(candidate_text or "").strip()
+
+    if not cand:
+        findings.append(
+            DeckCondensationFinding(
+                check_id="DCK-03",
+                field_name=field_name,
+                category="incomplete_sentence",
+                message=f"{field_name}: condensed output was empty.",
+            )
+        )
+        return findings
+
+    if cand.endswith("...") or cand.endswith("…"):
+        findings.append(
+            DeckCondensationFinding(
+                check_id="DCK-03",
+                field_name=field_name,
+                category="incomplete_sentence",
+                message=f"{field_name}: condensed output ended with ellipsis ('...'). Rewrite into complete sentence(s).",
+            )
+        )
+    elif cand[-1] not in ".!?":
+        findings.append(
+            DeckCondensationFinding(
+                check_id="DCK-03",
+                field_name=field_name,
+                category="incomplete_sentence",
+                message=f"{field_name}: condensed output did not end with sentence-ending punctuation.",
+            )
+        )
+
+    if len(cand) > max_chars:
+        findings.append(
+            DeckCondensationFinding(
+                check_id="DCK-03",
+                field_name=field_name,
+                category="length_overflow",
+                message=(
+                    f"{field_name}: condensed output is {len(cand)} chars, exceeding max_chars={max_chars}. "
+                    "Shorten cleanly without losing core meaning or cutting mid-sentence."
+                ),
+            )
+        )
+
+    # Introduced numeric mismatch: numbers in output that never appeared in source_text.
+    source_nums = _extract_numeric_tokens(source)
+    cand_nums = _extract_numeric_tokens(cand)
+    introduced_nums = sorted(cand_nums - source_nums)
+    if introduced_nums:
+        findings.append(
+            DeckCondensationFinding(
+                check_id="DCK-03",
+                field_name=field_name,
+                category="numeric_mismatch",
+                message=(
+                    f"{field_name}: condensed output introduced numeric value(s) not in source input: "
+                    f"{', '.join(introduced_nums)}."
+                ),
+            )
+        )
+
+    # Generic phrasing not present in pre-condensation input.
+    source_lower = source.lower()
+    cand_lower = cand.lower()
+    introduced_phrases = [
+        phrase
+        for phrase in _GENERIC_CONDENSATION_PHRASES
+        if phrase in cand_lower and phrase not in source_lower
+    ]
+    if introduced_phrases:
+        findings.append(
+            DeckCondensationFinding(
+                check_id="DCK-03",
+                field_name=field_name,
+                category="generic_phrasing",
+                message=(
+                    f"{field_name}: condensed output introduced generic phrasing not in source input: "
+                    f"{', '.join(introduced_phrases)}."
+                ),
+            )
+        )
+
+    # Dropped key facts: if source contains concrete acronyms/numbers, ensure at least one anchor survives.
+    source_acronyms = _extract_anchor_acronyms(source)
+    if source_acronyms:
+        cand_acronyms = _extract_anchor_acronyms(cand)
+        # Also allow case-insensitive substring match for acronyms embedded in mixed-case tokens.
+        retained = [a for a in source_acronyms if a in cand_acronyms or a.lower() in cand_lower]
+        if not retained:
+            sample = ", ".join(sorted(source_acronyms)[:4])
+            findings.append(
+                DeckCondensationFinding(
+                    check_id="DCK-03",
+                    field_name=field_name,
+                    category="dropped_fact",
+                    message=(
+                        f"{field_name}: condensed output dropped all key source identifiers/acronyms ({sample}). "
+                        "Retain at least the core project/system identifiers from the input."
+                    ),
+                )
+            )
+
+    return findings
+
+
+def _append_condensation_feedback(
+    base_prompt: str,
+    findings: Sequence[DeckCondensationFinding],
+    attempt: int,
+) -> str:
+    """Append DCK-03 critique feedback to a condensation prompt for retry."""
+    bullets = "\n".join(f"- [{f.check_id}/{f.category}] {f.message}" for f in findings)
+    return (
+        f"{base_prompt}\n\n"
+        f"PREVIOUS ATTEMPT {attempt} FAILED SELF-CRITIQUE:\n"
+        f"{bullets}\n"
+        "Revise your rewrite to resolve every issue above. Return ONLY the rewritten prose."
+    )
+
+
+def format_deck_condensation_escalation_notes(
+    findings: Sequence[DeckCondensationFinding],
+    *,
+    field_name: str,
+    attempts: int,
+) -> List[str]:
+    """Format exhausted DCK-03 condensation findings for Fact Review / ArtifactState notes."""
+    if not findings:
+        return []
+    retry_word = "retry" if attempts == 1 else "retries"
+    header = (
+        f"DCK-03 condensation for '{field_name}' exhausted {attempts} {retry_word}; "
+        "used deterministic sentence-slicing fallback:"
+    )
+    details = "; ".join(f"[{f.category}] {f.message}" for f in findings)
+    return [f"{header} {details}"]
+
+
+def _condense_with_critique_retry(
+    clean: str,
+    *,
+    field_name: str,
+    prompt_template: str,
+    max_chars: int,
+    llm_client: Optional[ILLMClient],
+    fallback_fn: Callable[[str, int], str],
+    max_retries: Optional[int] = None,
+    escalation_notes: Optional[List[str]] = None,
+    findings_out: Optional[List[DeckCondensationFinding]] = None,
+) -> str:
+    """Execute an LLM condensation call with DCK-03 critique-and-retry, falling back deterministically on exhaustion."""
+    retries_limit = config.max_deck_retries if max_retries is None else max(0, int(max_retries))
+    client = llm_client or _get_default_llm_client()
+
+    if client is not None and hasattr(client, "generate_text"):
+        base_prompt = prompt_template.format(text=clean, max_chars=max_chars)
+        last_findings: List[DeckCondensationFinding] = []
+        attempts_made = 0
+
+        for attempt in range(retries_limit + 1):
+            attempts_made = attempt
+            prompt = (
+                base_prompt
+                if attempt == 0
+                else _append_condensation_feedback(base_prompt, last_findings, attempt)
+            )
+            try:
+                rewritten = client.generate_text(
+                    prompt=prompt,
+                    system_prompt=_CONDENSATION_SYSTEM_PROMPT,
+                )
+                rewritten_clean = str(rewritten or "").strip().strip('"').strip("'").strip()
+                findings = critique_condensed_text(
+                    clean,
+                    rewritten_clean,
+                    field_name=field_name,
+                    max_chars=max_chars,
+                )
+                if not findings:
+                    logger.info(
+                        "Successfully condensed %s via LLM (length %d -> %d, attempt %d/%d).",
+                        field_name,
+                        len(clean),
+                        len(rewritten_clean),
+                        attempt + 1,
+                        retries_limit + 1,
+                    )
+                    return rewritten_clean
+                last_findings = findings
+                logger.warning(
+                    "LLM condensation for %s failed DCK-03 self-critique (attempt %d/%d): %s",
+                    field_name,
+                    attempt + 1,
+                    retries_limit + 1,
+                    [f.message for f in findings],
+                )
+            except Exception as exc:
+                last_findings = [
+                    DeckCondensationFinding(
+                        check_id="DCK-03",
+                        field_name=field_name,
+                        category="llm_error",
+                        message=f"LLM condensation for {field_name} raised error: {exc}",
+                    )
+                ]
+                logger.warning(
+                    "LLM condensation for %s failed (attempt %d/%d): %s",
+                    field_name,
+                    attempt + 1,
+                    retries_limit + 1,
+                    exc,
+                )
+
+        if last_findings:
+            notes = format_deck_condensation_escalation_notes(
+                last_findings,
+                field_name=field_name,
+                attempts=attempts_made,
+            )
+            logger.warning(
+                "DCK-03 condensation retries exhausted for %s (%d attempt(s)); falling back to deterministic clause selection.",
+                field_name,
+                attempts_made + 1,
+            )
+            if escalation_notes is not None:
+                escalation_notes.extend(notes)
+            if findings_out is not None:
+                findings_out.extend(last_findings)
+    else:
+        logger.info(
+            "No LLM client available for %s condensation; using deterministic clause fallback.",
+            field_name,
+        )
+
+    return fallback_fn(clean, max_chars)
 
 
 def _get_default_llm_client() -> Optional[ILLMClient]:
@@ -103,37 +409,8 @@ def truncate_at_clause(
     return slice_text.rstrip() + suffix
 
 
-def condense_problem_statement(
-    text: str,
-    max_chars: int = 180,
-    llm_client: Optional[ILLMClient] = None,
-) -> str:
-    """Condense problem statement into 1-2 concise sentences within max_chars preserving full semantic meaning via LLM rewriting (HTL-109)."""
-    clean = str(text or "").strip()
-    if not clean or len(clean) <= max_chars or clean.startswith("["):
-        return clean
-
-    # Step 1: Real LLM rewriting
-    client = llm_client or _get_default_llm_client()
-    if client is not None and hasattr(client, "generate_text"):
-        try:
-            prompt = CONDENSE_PROBLEM_STATEMENT_PROMPT.format(text=clean, max_chars=max_chars)
-            rewritten = client.generate_text(prompt=prompt, system_prompt="You are a senior delivery director rewriting slide content.")
-            rewritten_clean = str(rewritten or "").strip().strip('"').strip("'").strip()
-            if rewritten_clean and len(rewritten_clean) <= max_chars and not rewritten_clean.endswith("..."):
-                logger.info("Successfully condensed problem_statement via LLM (length %d -> %d).", len(clean), len(rewritten_clean))
-                return rewritten_clean
-            elif rewritten_clean:
-                trimmed = rewritten_clean[:max_chars].rsplit(" ", 1)[0].rstrip(" ,;.") + "."
-                if len(trimmed) <= max_chars:
-                    logger.info("Successfully condensed problem_statement via LLM with boundary trim (length %d -> %d).", len(clean), len(trimmed))
-                    return trimmed
-        except Exception as exc:
-            logger.warning("LLM condensation for problem_statement failed (%s); falling back to deterministic clause selection.", exc)
-    else:
-        logger.info("No LLM client available for problem_statement condensation; using deterministic clause fallback.")
-
-    # Step 2: Deterministic Fallback (only when LLM is unavailable or fails)
+def _fallback_condense_sentences(clean: str, max_chars: int) -> str:
+    """Deterministic sentence-slicing fallback for problem_statement / why_are_we_doing_this."""
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean) if s.strip()]
     if sentences:
         if len(sentences[0]) <= max_chars:
@@ -152,86 +429,8 @@ def condense_problem_statement(
     return clean[:max_chars].rsplit(" ", 1)[0].rstrip(" ,;.") + "."
 
 
-def condense_why_are_we_doing_this(
-    text: str,
-    max_chars: int = 180,
-    llm_client: Optional[ILLMClient] = None,
-) -> str:
-    """Condense 'Why are we doing this' purpose into 1-2 concise sentences within max_chars preserving full strategic intent via LLM rewriting (HTL-109)."""
-    clean = str(text or "").strip()
-    if not clean or len(clean) <= max_chars or clean.startswith("["):
-        return clean
-
-    # Step 1: Real LLM rewriting
-    client = llm_client or _get_default_llm_client()
-    if client is not None and hasattr(client, "generate_text"):
-        try:
-            prompt = CONDENSE_WHY_ARE_WE_DOING_THIS_PROMPT.format(text=clean, max_chars=max_chars)
-            rewritten = client.generate_text(prompt=prompt, system_prompt="You are a senior delivery director rewriting slide content.")
-            rewritten_clean = str(rewritten or "").strip().strip('"').strip("'").strip()
-            if rewritten_clean and len(rewritten_clean) <= max_chars and not rewritten_clean.endswith("..."):
-                logger.info("Successfully condensed why_are_we_doing_this via LLM (length %d -> %d).", len(clean), len(rewritten_clean))
-                return rewritten_clean
-            elif rewritten_clean:
-                trimmed = rewritten_clean[:max_chars].rsplit(" ", 1)[0].rstrip(" ,;.") + "."
-                if len(trimmed) <= max_chars:
-                    logger.info("Successfully condensed why_are_we_doing_this via LLM with boundary trim (length %d -> %d).", len(clean), len(trimmed))
-                    return trimmed
-        except Exception as exc:
-            logger.warning("LLM condensation for why_are_we_doing_this failed (%s); falling back to deterministic clause selection.", exc)
-    else:
-        logger.info("No LLM client available for why_are_we_doing_this condensation; using deterministic clause fallback.")
-
-    # Step 2: Deterministic Fallback (only when LLM is unavailable or fails)
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean) if s.strip()]
-    if sentences:
-        if len(sentences[0]) <= max_chars:
-            if len(sentences) > 1 and len(f"{sentences[0]} {sentences[1]}") <= max_chars:
-                return f"{sentences[0]} {sentences[1]}"
-            return sentences[0]
-
-        s0 = sentences[0]
-        s0_sub = re.sub(r",\s*which\s+[^,.]*", "", s0)
-        s0_sub = re.sub(r",\s*and\s+its\s+failure\s+to\s+[^,.]*", "", s0_sub)
-        if len(s0_sub) <= max_chars:
-            return s0_sub.rstrip(" ,") + "."
-
-        return s0[:max_chars].rsplit(" ", 1)[0].rstrip(" ,;.") + "."
-
-    return clean[:max_chars].rsplit(" ", 1)[0].rstrip(" ,;.") + "."
-
-
-def condense_solution_overview(
-    text: str,
-    max_chars: int = 300,
-    llm_client: Optional[ILLMClient] = None,
-) -> str:
-    """Condense solution overview into 2-3 cohesive sentences within max_chars preserving full semantic meaning via LLM rewriting (HTL-109)."""
-    clean = str(text or "").strip()
-    if not clean or len(clean) <= max_chars or clean.startswith("["):
-        return clean
-
-    # Step 1: Real LLM rewriting
-    client = llm_client or _get_default_llm_client()
-    if client is not None and hasattr(client, "generate_text"):
-        try:
-            prompt = CONDENSE_SOLUTION_OVERVIEW_PROMPT.format(text=clean, max_chars=max_chars)
-            rewritten = client.generate_text(prompt=prompt, system_prompt="You are a senior delivery director rewriting slide content.")
-            rewritten_clean = str(rewritten or "").strip().strip('"').strip("'").strip()
-            if rewritten_clean and len(rewritten_clean) <= max_chars and not rewritten_clean.endswith("..."):
-                logger.info("Successfully condensed solution_overview via LLM (length %d -> %d).", len(clean), len(rewritten_clean))
-                return rewritten_clean
-            elif rewritten_clean:
-                trimmed = rewritten_clean[:max_chars].rsplit(" ", 1)[0].rstrip(" ,;.") + "."
-                if len(trimmed) <= max_chars:
-                    logger.info("Successfully condensed solution_overview via LLM with boundary trim (length %d -> %d).", len(clean), len(trimmed))
-                    return trimmed
-        except Exception as exc:
-            logger.warning("LLM condensation for solution_overview failed (%s); falling back to deterministic clause selection.", exc)
-    else:
-        logger.info("No LLM client available for solution_overview condensation; using deterministic clause fallback.")
-
-    # Step 2: Deterministic Fallback (only when LLM is unavailable or fails)
+def _fallback_condense_solution_overview(clean: str, max_chars: int) -> str:
+    """Deterministic sentence-packing fallback for solution_overview."""
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean) if s.strip()]
     if sentences:
         result_s = []
@@ -252,6 +451,87 @@ def condense_solution_overview(
         return s0
 
     return clean
+
+
+def condense_problem_statement(
+    text: str,
+    max_chars: int = 180,
+    llm_client: Optional[ILLMClient] = None,
+    *,
+    max_retries: Optional[int] = None,
+    escalation_notes: Optional[List[str]] = None,
+    findings_out: Optional[List[DeckCondensationFinding]] = None,
+) -> str:
+    """Condense problem statement into 1-2 concise sentences within max_chars preserving full semantic meaning via LLM rewriting (HTL-109 / DCK-03)."""
+    clean = str(text or "").strip()
+    if not clean or len(clean) <= max_chars or clean.startswith("["):
+        return clean
+
+    return _condense_with_critique_retry(
+        clean,
+        field_name="problem_statement",
+        prompt_template=CONDENSE_PROBLEM_STATEMENT_PROMPT,
+        max_chars=max_chars,
+        llm_client=llm_client,
+        fallback_fn=_fallback_condense_sentences,
+        max_retries=max_retries,
+        escalation_notes=escalation_notes,
+        findings_out=findings_out,
+    )
+
+
+def condense_why_are_we_doing_this(
+    text: str,
+    max_chars: int = 180,
+    llm_client: Optional[ILLMClient] = None,
+    *,
+    max_retries: Optional[int] = None,
+    escalation_notes: Optional[List[str]] = None,
+    findings_out: Optional[List[DeckCondensationFinding]] = None,
+) -> str:
+    """Condense 'Why are we doing this' purpose into 1-2 concise sentences within max_chars preserving full strategic intent via LLM rewriting (HTL-109 / DCK-03)."""
+    clean = str(text or "").strip()
+    if not clean or len(clean) <= max_chars or clean.startswith("["):
+        return clean
+
+    return _condense_with_critique_retry(
+        clean,
+        field_name="why_are_we_doing_this",
+        prompt_template=CONDENSE_WHY_ARE_WE_DOING_THIS_PROMPT,
+        max_chars=max_chars,
+        llm_client=llm_client,
+        fallback_fn=_fallback_condense_sentences,
+        max_retries=max_retries,
+        escalation_notes=escalation_notes,
+        findings_out=findings_out,
+    )
+
+
+def condense_solution_overview(
+    text: str,
+    max_chars: int = 300,
+    llm_client: Optional[ILLMClient] = None,
+    *,
+    max_retries: Optional[int] = None,
+    escalation_notes: Optional[List[str]] = None,
+    findings_out: Optional[List[DeckCondensationFinding]] = None,
+) -> str:
+    """Condense solution overview into 2-3 cohesive sentences within max_chars preserving full semantic meaning via LLM rewriting (HTL-109 / DCK-03)."""
+    clean = str(text or "").strip()
+    if not clean or len(clean) <= max_chars or clean.startswith("["):
+        return clean
+
+    return _condense_with_critique_retry(
+        clean,
+        field_name="solution_overview",
+        prompt_template=CONDENSE_SOLUTION_OVERVIEW_PROMPT,
+        max_chars=max_chars,
+        llm_client=llm_client,
+        fallback_fn=_fallback_condense_solution_overview,
+        max_retries=max_retries,
+        escalation_notes=escalation_notes,
+        findings_out=findings_out,
+    )
 
 
 def select_fitting_font_size(

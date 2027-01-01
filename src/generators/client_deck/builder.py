@@ -136,6 +136,8 @@ def build_slide1_model(baseline: StartupKitBaseline) -> Slide1Model:
 def build_slide5_model(
     baseline: StartupKitBaseline,
     llm_client: Optional[ILLMClient] = None,
+    *,
+    escalation_notes: Optional[List[str]] = None,
 ) -> Slide5Model:
     """Build Slide 5 model (Project Success Agreement / Engagement Overview - Why We're Here) with financial scrubbing (HTL-50 / HTL-54 / HTL-116)."""
     is_programmatic = bool(baseline.contract_type and any(k in baseline.contract_type.strip().lower() for k in ("programmatic", "retainer")))
@@ -149,7 +151,12 @@ def build_slide5_model(
     if not why:
         why = "Establish core platform capabilities and deliver contracted business outcomes." if not why_raw or not COMMERCIAL_EXCLUSION_REGEX.search(why_raw) else f"[To be confirmed in {fallback_doc}]"
     elif not why.startswith("["):
-        why = condense_why_are_we_doing_this(why, max_chars=180, llm_client=llm_client)
+        why = condense_why_are_we_doing_this(
+            why,
+            max_chars=180,
+            llm_client=llm_client,
+            escalation_notes=escalation_notes,
+        )
 
     # Read extracted problem statement directly (HTL-54)
     raw_problem = (
@@ -165,7 +172,12 @@ def build_slide5_model(
         problem = f"[To be confirmed in {fallback_doc} · Define current pain points with client]"
 
     if problem and not problem.startswith("["):
-        problem = condense_problem_statement(problem, max_chars=180, llm_client=llm_client)
+        problem = condense_problem_statement(
+            problem,
+            max_chars=180,
+            llm_client=llm_client,
+            escalation_notes=escalation_notes,
+        )
 
     raw_summary = (
         baseline.charter.success_criteria_summary
@@ -215,6 +227,8 @@ def build_slide6_model(
     baseline: StartupKitBaseline,
     llm_client: Optional[ILLMClient] = None,
     wb: Optional[WorkbookModel] = None,
+    *,
+    escalation_notes: Optional[List[str]] = None,
 ) -> Slide6Model:
     """Build Slide 6 model (What We Will Deliver / Focus) using canonical PMO Workbook schedule rows or agile workstreams (HTL-49 / HTL-50 / HTL-116)."""
     is_programmatic = bool(baseline.contract_type and any(k in baseline.contract_type.strip().lower() for k in ("programmatic", "retainer")))
@@ -502,7 +516,12 @@ def build_slide6_model(
         overview = "Comprehensive milestone-based delivery establishing core platform capabilities in alignment with contracted specifications."
 
     if overview and not overview.startswith("["):
-        overview = condense_solution_overview(overview, max_chars=300, llm_client=llm_client)
+        overview = condense_solution_overview(
+            overview,
+            max_chars=300,
+            llm_client=llm_client,
+            escalation_notes=escalation_notes,
+        )
 
     # Out of Scope
     out_of_scope: List[str] = []
@@ -702,9 +721,10 @@ def build_client_deck_model(
 ) -> ClientDeckModel:
     """Build complete ClientDeckModel and populate trace manifest."""
     project_name = baseline.project_name or "Project Baseline"
+    condensation_notes: List[str] = []
     slide1 = build_slide1_model(baseline)
-    slide5 = build_slide5_model(baseline, llm_client=llm_client)
-    slide6 = build_slide6_model(baseline, llm_client=llm_client, wb=wb)
+    slide5 = build_slide5_model(baseline, llm_client=llm_client, escalation_notes=condensation_notes)
+    slide6 = build_slide6_model(baseline, llm_client=llm_client, wb=wb, escalation_notes=condensation_notes)
     slide12 = build_slide12_model(baseline)
     slide15 = build_slide15_model(baseline)
 
@@ -856,4 +876,5 @@ def build_client_deck_model(
         slide12=slide12,
         slide15=slide15,
         manifest=manifest,
+        condensation_escalation_notes=condensation_notes,
     )

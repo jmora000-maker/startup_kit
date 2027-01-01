@@ -78,3 +78,4 @@ class ClientDeckModel:
     slide15: Slide15Model
     contract_type: str = ""
     manifest: ClientDeckTraceManifest = field(default_factory=lambda: ClientDeckTraceManifest(project_name=""))
+    condensation_escalation_notes: List[str] = field(default_factory=list)
