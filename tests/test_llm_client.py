@@ -1008,3 +1008,42 @@ def test_build_llm_client_valid_provider_aliases(monkeypatch, provider_input, ex
         openai_api_key="sk-openai-test",
     )
     assert client.inner_client.primary_provider == expected
+
+
+def test_log_and_check_provider_logs_match_and_catches_mismatch(monkeypatch, caplog):
+    """SCH-07: Lightweight verification-harness guard logs loudly and raises on mismatch in strict mode."""
+    import logging
+    from src.llm import client as llm_client_mod
+    from src.llm.client import log_and_check_provider
+
+    monkeypatch.setattr(llm_client_mod.config, "default_provider", "anthropic")
+
+    mock_anthropic = MagicMock()
+    mock_openai = MagicMock()
+
+    with caplog.at_level(logging.INFO, logger="src.llm.client"):
+        matching = LangChainLLMClient(chat_model=mock_anthropic, openai_chat_model=mock_openai)
+        assert log_and_check_provider(matching, strict=True, label="uat_match") == "anthropic"
+        assert any("[PROVIDER CHECK:uat_match]" in r.message and "matches=True" in r.message for r in caplog.records)
+
+        caplog.clear()
+        mismatched = LangChainLLMClient(
+            primary_provider="openai",
+            chat_model=mock_anthropic,
+            openai_chat_model=mock_openai,
+        )
+        assert log_and_check_provider(mismatched, strict=False, label="uat_warn") == "openai"
+        assert any(
+            "PROVIDER MISMATCH" in r.message and r.levelno == logging.WARNING
+            for r in caplog.records
+        )
+
+        with pytest.raises(RuntimeError, match="PROVIDER MISMATCH.*uat_strict"):
+            log_and_check_provider(mismatched, strict=True, label="uat_strict")
+
+        # Also works when wrapped in a CachingLLMClient-like wrapper with inner_client.
+        class _Wrapper:
+            inner_client = mismatched
+
+        with pytest.raises(RuntimeError, match="PROVIDER MISMATCH.*uat_wrapped"):
+            log_and_check_provider(_Wrapper(), strict=True, label="uat_wrapped")

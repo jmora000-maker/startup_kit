@@ -8,7 +8,7 @@ from src.config import config
 from src.core.models import AWARD_DATE_SOURCE_STATED
 from src.extractors.service import IngestionService
 from src.extractors.date_extractor import extract_stated_award_date
-from src.llm.client import LangChainLLMClient, CachingLLMClient, MockLLMClient
+from src.llm.client import LangChainLLMClient, CachingLLMClient, MockLLMClient, log_and_check_provider
 from src.llm.aggregator import BaselineAggregator
 from main import create_mock_llm_client
 
@@ -84,6 +84,7 @@ def record_fixture(fixture_info: dict, global_cache_dir: Path, target_base_dir: 
             openai_model_name=config.openai_model,
             temperature=0.0
         )
+        log_and_check_provider(raw_client, strict=True, label=f"record_fixture:{name}")
     
     # Wrap in caching client recording to local cache
     caching_client = CachingLLMClient(

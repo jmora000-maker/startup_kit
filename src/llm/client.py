@@ -867,3 +867,52 @@ class MockLLMClient(ILLMClient):
             if k in prompt:
                 return v
         return self.text_responses.get("default", "Mock response for prompt.")
+
+
+def log_and_check_provider(
+    client: Any,
+    *,
+    expected_provider: Optional[str] = None,
+    strict: bool = False,
+    label: str = "run",
+) -> str:
+    """Log the active/used LLM provider loudly and optionally raise on default mismatch.
+
+    Designed for verification scripts and live-UAT harnesses that instantiate
+    ``LangChainLLMClient`` directly (or wrap it in ``CachingLLMClient``) so a
+    provider mismatch against ``config.default_provider`` cannot pass silently.
+    """
+    target = getattr(client, "inner_client", None) or client
+    actual = (
+        getattr(target, "last_provider_used", None)
+        or getattr(target, "primary_provider", None)
+        or "unknown"
+    )
+    actual_norm = str(actual).lower().strip()
+    expected = (
+        expected_provider
+        if expected_provider is not None
+        else getattr(config, "default_provider", "")
+    )
+    expected_norm = str(expected or "").lower().strip()
+    reason = getattr(target, "provider_selection_reason", "unknown")
+    fallbacks = list(getattr(target, "fallback_domains", None) or [])
+    model = (
+        getattr(target, "openai_model_name", None)
+        if actual_norm == "openai"
+        else getattr(target, "model_name", None)
+    )
+    matches = actual_norm == expected_norm
+
+    msg = (
+        f"[PROVIDER CHECK:{label}] actual={actual_norm!r} model={model!r} "
+        f"expected_default={expected_norm!r} matches={matches} "
+        f"reason={reason!r} fallback_domains={fallbacks}"
+    )
+    if matches:
+        logger.info(msg)
+    else:
+        logger.warning("PROVIDER MISMATCH %s", msg)
+        if strict:
+            raise RuntimeError(f"PROVIDER MISMATCH {msg}")
+    return actual_norm
