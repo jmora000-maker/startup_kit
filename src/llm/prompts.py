@@ -125,6 +125,7 @@ CONSTRAINTS:
 3. Do NOT reference the SOW or other documents in descriptions; state the risk, assumption, issue, or dependency directly.
 4. Do NOT extract financial or commercial content — fees, billing rates, pricing, prepayment terms, discovery/fee credits, cost estimates, or not-to-exceed caps. This is PMO-level commercial information, out of scope for a delivery-execution RAID log.
 5. Do NOT extract content about the post-completion Acceptance Period process or setting up/contracting the next phase (e.g. follow-on project baseline timing, follow-on cost estimates). This is managed centrally, not by the delivery team executing the current SOW.
+6. Do NOT extract staffing or contractual-employment content — buyout clauses, non-solicitation provisions, or other terms governing Toptal's contractual relationship with its own talent. This is a Toptal-client staffing matter, out of scope for a delivery-execution RAID log.
 
 For each item:
 - type: Must be exactly one of: 'Risk', 'Assumption', 'Issue', 'Dependency'.

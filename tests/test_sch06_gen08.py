@@ -36,6 +36,14 @@ def test_sch06_raid_prompt_excludes_financial_and_post_completion():
     assert "setting up/contracting the next phase" in RAID_PROMPT
 
 
+def test_sch08_raid_prompt_excludes_staffing_and_contractual_employment():
+    """SCH-08: RAID_PROMPT explicitly forbids staffing/contractual-employment content."""
+    assert "Do NOT extract staffing or contractual-employment content" in RAID_PROMPT
+    assert "buyout clauses, non-solicitation provisions" in RAID_PROMPT
+    assert "Toptal's contractual relationship with its own talent" in RAID_PROMPT
+    assert "out of scope for a delivery-execution RAID log" in RAID_PROMPT
+
+
 def test_sch06_questions_prompt_excludes_cross_document_discrepancies():
     """SCH-06: QUESTIONS_PROMPT forbids questions resolving SOW-vs-other-document discrepancies."""
     assert "discrepancy or inconsistency between this SOW and any other source document" in QUESTIONS_PROMPT
