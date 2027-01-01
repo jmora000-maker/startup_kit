@@ -179,9 +179,9 @@ Confirmed on investigation: Anthropic **is** the real default (`LangChainLLMClie
 
 **Open design question, needs investigation before an implementation prompt can be written:** `StartupKitController.generate_from_baseline()` today is a single synchronous call per artifact with no pause/resume mechanism — supporting an inline HIL checkpoint means the orchestrator needs some way to (a) surface a distinguishable “needs input” state per artifact (reusing `TaskPlanEscalation`’s structured notes, not just free text), (b) let the Generate page collect corrected input against the *specific* field(s) the escalation names, and (c) re-invoke only that one artifact’s generator with the amended baseline data, without re-running the others or re-reading/re-validating the whole baseline from scratch. Investigation prompt to follow once UX-01 is further along.
 
-## UX-02: Rename the first radio button from “Generate / Re-ingest” to “Generate”
+## UX-02: Rename the first radio button from “Generate / Re-ingest” to “Generate Kit”
 
-**Status: Pending.** Backlog item, 2026-12-31. Minor label change in the review UI’s page-selector radio group — rename the “Generate / Re-ingest” option to “Generate”. No functional change; cosmetic only.
+**Status: Sent to Junie (2027-01-01).** Backlog item, 2026-12-31; target label corrected 2027-01-01 (user restated it as “Generate Kit”, not the originally logged “Generate”). Minor label change in the review UI’s page-selector radio group -- rename the “Generate / Re-ingest” option to “Generate Kit”. No functional change; cosmetic only.
 
 ## MDL-01: Milestones are explicit contractual items — never fabricated or derived from deliverables
 
