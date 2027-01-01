@@ -1,15 +1,24 @@
 """RES-01/RES-02: Narrow-prompt Resolver retry loop for flagged extraction findings."""
 
 import copy
+import inspect
 import json
 import logging
 import re
+import uuid
 from datetime import date
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
+from typing_extensions import TypedDict
 
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+from langgraph.graph import END, StateGraph
+from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel
 
 from src.config import config
+from src.core import models as core_models
 from src.core.interfaces import ILLMClient
 from src.core.models import (
     ExtractedDocument,
@@ -54,6 +63,54 @@ class _FieldPatch(BaseModel):
     value: Optional[Union[str, int, float, bool, List[str]]] = None
 
 
+FindingKey = Tuple[str, Optional[str], Optional[str]]
+
+
+class ResolverState(TypedDict):
+    """LangGraph state for the RES-01/RES-02 single-field Resolver retry graph.
+
+    Note: ``llm_client`` is passed via ``RunnableConfig["configurable"]["llm_client"]``
+    rather than stored in state because LangGraph's ``MemorySaver`` serializes state
+    via msgpack and cannot serialize arbitrary ``ILLMClient`` instances.
+    ``attempts_by_key`` uses JSON-encoded string keys for the same serialization safety.
+    """
+
+    current_baseline: StartupKitBaseline
+    current_report: ValidationReport
+    documents: List[ExtractedDocument]
+    date_conflict_warning: Optional[str]
+    max_retries: int
+    retryable_findings: List[ValidationFinding]
+    finding_index: int
+    attempts_by_key: Dict[str, int]
+    auto_clear_notes: List[str]
+    escalation_notes: Optional[List[str]]
+
+
+def _encode_finding_key(key: FindingKey) -> str:
+    return json.dumps(list(key))
+
+
+def _decode_finding_key(encoded: str) -> FindingKey:
+    invariant_id, field_path, item_id = json.loads(encoded)
+    return (invariant_id, field_path, item_id)
+
+
+def _allowed_msgpack_modules() -> List[Tuple[str, str]]:
+    """Return explicit (module, name) allowlist for Pydantic models in ResolverState."""
+    allowed: List[Tuple[str, str]] = []
+    for name, obj in inspect.getmembers(core_models):
+        if inspect.isclass(obj) and getattr(obj, "__module__", None) == core_models.__name__:
+            allowed.append((core_models.__name__, name))
+    return allowed
+
+
+def _build_memory_checkpointer() -> MemorySaver:
+    """Create an in-memory LangGraph checkpointer configured for core model types."""
+    serde = JsonPlusSerializer(allowed_msgpack_modules=_allowed_msgpack_modules())
+    return MemorySaver(serde=serde)
+
+
 def _select_retryable_findings(report: ValidationReport) -> List[ValidationFinding]:
     """Return error/warning findings that carry an unambiguous single field_path."""
     return [
@@ -63,7 +120,7 @@ def _select_retryable_findings(report: ValidationReport) -> List[ValidationFindi
     ]
 
 
-def _finding_key(finding: ValidationFinding) -> Tuple[str, Optional[str], Optional[str]]:
+def _finding_key(finding: ValidationFinding) -> FindingKey:
     """Stable identity key used to check whether a specific finding cleared."""
     return (finding.invariant_id, finding.field_path, finding.item_id)
 
@@ -295,6 +352,305 @@ def _format_escalation_notes(
     return notes
 
 
+def _is_finding_open(report: ValidationReport, key: FindingKey) -> bool:
+    return any(
+        f.severity in ("error", "warning") and _finding_key(f) == key
+        for f in report.findings
+    )
+
+
+def _resolve_next_open_index(
+    retryable_findings: Sequence[ValidationFinding],
+    current_report: ValidationReport,
+    start_index: int,
+    attempts_by_key: Dict[str, int],
+    max_retries: int,
+) -> Optional[int]:
+    """Return the index of the next open retryable finding with remaining attempts."""
+    if max_retries <= 0:
+        return None
+    for idx in range(start_index, len(retryable_findings)):
+        finding = retryable_findings[idx]
+        key = _finding_key(finding)
+        if not _is_finding_open(current_report, key):
+            continue
+        if attempts_by_key.get(_encode_finding_key(key), 0) < max_retries:
+            return idx
+    return None
+
+
+def _resolver_router(state: ResolverState) -> str:
+    """Route back to ``resolver_node`` while retryable findings have attempts left."""
+    next_idx = _resolve_next_open_index(
+        retryable_findings=state["retryable_findings"],
+        current_report=state["current_report"],
+        start_index=state["finding_index"],
+        attempts_by_key=state["attempts_by_key"],
+        max_retries=state["max_retries"],
+    )
+    return "resolver_node" if next_idx is not None else "finalize"
+
+
+def _resolver_node(state: ResolverState, config: RunnableConfig) -> Dict[str, Any]:
+    """Execute one single-field ``_FieldPatch`` attempt for the active finding."""
+    configurable = config.get("configurable", {})
+    llm_client: Optional[ILLMClient] = configurable.get("llm_client")
+    if llm_client is None:
+        raise ValueError("resolver_node requires config['configurable']['llm_client'].")
+
+    retryable_findings = state["retryable_findings"]
+    finding_index = state["finding_index"]
+    current_baseline = state["current_baseline"]
+    current_report = state["current_report"]
+    documents = state["documents"]
+    date_conflict_warning = state["date_conflict_warning"]
+    retries_limit = state["max_retries"]
+    attempts_by_key = dict(state["attempts_by_key"])
+    auto_clear_notes = list(state["auto_clear_notes"])
+
+    next_idx = _resolve_next_open_index(
+        retryable_findings=retryable_findings,
+        current_report=current_report,
+        start_index=finding_index,
+        attempts_by_key=attempts_by_key,
+        max_retries=retries_limit,
+    )
+    if next_idx is None:
+        return {"finding_index": len(retryable_findings)}
+
+    finding = retryable_findings[next_idx]
+    target_path = finding.field_path
+    assert target_path is not None
+    key = _finding_key(finding)
+    encoded_key = _encode_finding_key(key)
+    attempt = attempts_by_key.get(encoded_key, 0) + 1
+    attempts_by_key[encoded_key] = attempt
+
+    def _finish_finding(
+        *,
+        baseline_val: StartupKitBaseline = current_baseline,
+        report_val: ValidationReport = current_report,
+        resolved: bool = False,
+    ) -> Dict[str, Any]:
+        if not resolved:
+            logger.warning(
+                "Resolver exhausted retries (%d) for %s (%s); leaving field unchanged for Fact Review.",
+                retries_limit,
+                finding.invariant_id,
+                target_path,
+            )
+        return {
+            "current_baseline": baseline_val,
+            "current_report": report_val,
+            "finding_index": next_idx + 1,
+            "attempts_by_key": attempts_by_key,
+            "auto_clear_notes": auto_clear_notes,
+        }
+
+    def _retry_or_exhaust() -> Dict[str, Any]:
+        if attempt >= retries_limit:
+            return _finish_finding(resolved=False)
+        return {
+            "finding_index": next_idx,
+            "attempts_by_key": attempts_by_key,
+            "auto_clear_notes": auto_clear_notes,
+        }
+
+    try:
+        current_value = _get_field_value(current_baseline, target_path)
+    except (AttributeError, IndexError, KeyError, ValueError) as exc:
+        logger.warning(
+            "Resolver could not read field_path %r for %s: %s",
+            target_path,
+            finding.invariant_id,
+            exc,
+        )
+        return _finish_finding(resolved=False)
+
+    prompt = _build_targeted_prompt(finding, current_value, documents)
+    try:
+        patch = llm_client.generate_structured(
+            prompt=prompt,
+            schema=_FieldPatch,
+            system_prompt=_RESOLVER_SYSTEM_PROMPT,
+        )
+    except Exception as exc:
+        logger.warning(
+            "Resolver retry %d/%d failed for %s (%s): %s",
+            attempt,
+            retries_limit,
+            finding.invariant_id,
+            target_path,
+            exc,
+        )
+        return _retry_or_exhaust()
+
+    # Invariant 2: reject any _FieldPatch whose echoed field_path != target_path.
+    if patch.field_path != target_path:
+        logger.warning(
+            "Resolver retry %d/%d returned mismatched field_path %r (expected %r); ignoring.",
+            attempt,
+            retries_limit,
+            patch.field_path,
+            target_path,
+        )
+        return _retry_or_exhaust()
+
+    logger.warning(
+        "Resolver retry %d/%d generated _FieldPatch for %s (%s): %r -> %r.",
+        attempt,
+        retries_limit,
+        finding.invariant_id,
+        target_path,
+        current_value,
+        patch.value,
+    )
+
+    # Invariant 3: BAS-12 non-regression gate (before snapshot).
+    before_fidelity = audit_extraction_fidelity(
+        current_baseline,
+        documents,
+        field_paths={target_path},
+    )
+    before_worst_tier = _worst_fidelity_tier(before_fidelity)
+    before_sigs = {
+        _fidelity_finding_signature(f)
+        for f in before_fidelity
+        if f.severity in ("error", "warning")
+    }
+
+    # Invariant 1: strict allowlist patch guard on a deepcopy of current_baseline.
+    candidate = _apply_allowlisted_patch(
+        current_baseline,
+        target_path,
+        patch.value,
+        allowed_paths={target_path},
+    )
+
+    # Invariant 4: re-validation via validate_and_repair_baseline.
+    candidate_report = validate_and_repair_baseline(
+        candidate,
+        date_conflict_warning=date_conflict_warning,
+    )
+
+    # Invariant 3: BAS-12 non-regression gate (after snapshot on patched field only).
+    after_fidelity = audit_extraction_fidelity(
+        candidate,
+        documents,
+        field_paths={target_path},
+    )
+    after_worst_tier = _worst_fidelity_tier(after_fidelity)
+    after_sigs = {
+        _fidelity_finding_signature(f)
+        for f in after_fidelity
+        if f.severity in ("error", "warning")
+    }
+    new_fidelity_findings = after_sigs - before_sigs
+    if after_worst_tier > before_worst_tier or new_fidelity_findings:
+        logger.warning(
+            "Resolver retry %d/%d for %s (%s) rejected due to BAS-12 fidelity regression "
+            "(tier %d -> %d, %d new finding(s)).",
+            attempt,
+            retries_limit,
+            finding.invariant_id,
+            target_path,
+            before_worst_tier,
+            after_worst_tier,
+            len(new_fidelity_findings),
+        )
+        return _retry_or_exhaust()
+
+    # Preserve unrelated BAS-12 findings from current_report and replace target_path's.
+    preserved_fidelity = [
+        f
+        for f in current_report.findings
+        if f.invariant_id == "BAS-12" and f.field_path != target_path
+    ]
+    candidate_report.findings.extend(preserved_fidelity)
+    candidate_report.findings.extend(after_fidelity)
+
+    # Invariant 4: accept patch only if the target finding no longer appears at error/warning.
+    if not _is_finding_open(candidate_report, key):
+        logger.warning(
+            "Resolver retry %d/%d ACCEPTED for %s (%s); finding cleared.",
+            attempt,
+            retries_limit,
+            finding.invariant_id,
+            target_path,
+        )
+        # Invariant 5: auto-clear INFO note for ungrounded raid_items[i].due_date cleared to None.
+        if (
+            finding.invariant_id == "BAS-12"
+            and _RAID_DUE_DATE_PATH_RE.match(target_path)
+            and current_value is not None
+            and patch.value is None
+        ):
+            auto_clear_notes.append(
+                f"INFO (auto-cleared): BAS-12 ({target_path}) — Resolver removed ungrounded "
+                f"due date '{current_value}' (no matching date in source documents). "
+                f"Confirm no due date should apply, or enter one in Fact Review."
+            )
+        return _finish_finding(
+            baseline_val=candidate,
+            report_val=candidate_report,
+            resolved=True,
+        )
+
+    logger.warning(
+        "Resolver retry %d/%d REJECTED for %s (%s); finding still flagged after re-validation.",
+        attempt,
+        retries_limit,
+        finding.invariant_id,
+        target_path,
+    )
+    return _retry_or_exhaust()
+
+
+def _finalize_node(state: ResolverState) -> Dict[str, Any]:
+    """Terminal node: format escalation and auto-clear notes (Invariant 6)."""
+    current_report = state["current_report"]
+    attempts_by_key = {
+        _decode_finding_key(k): v for k, v in state["attempts_by_key"].items()
+    }
+    remaining_findings = [
+        f for f in current_report.findings if f.severity in ("error", "warning")
+    ]
+    notes: List[str] = []
+    if remaining_findings:
+        notes.extend(_format_escalation_notes(remaining_findings, attempts_by_key))
+    if state["auto_clear_notes"]:
+        notes.extend(state["auto_clear_notes"])
+    return {"escalation_notes": notes if notes else None}
+
+
+def build_resolver_graph(
+    checkpointer: Optional[BaseCheckpointSaver] = None,
+    interrupt_before: Optional[Sequence[str]] = None,
+    interrupt_after: Optional[Sequence[str]] = None,
+):
+    """Compile the LangGraph ``StateGraph`` for the RES-01/RES-02 Resolver retry loop."""
+    graph = StateGraph(ResolverState)
+    graph.add_node("resolver_node", _resolver_node)
+    graph.add_node("finalize", _finalize_node)
+    graph.set_conditional_entry_point(
+        _resolver_router,
+        {"resolver_node": "resolver_node", "finalize": "finalize"},
+    )
+    graph.add_conditional_edges(
+        "resolver_node",
+        _resolver_router,
+        {"resolver_node": "resolver_node", "finalize": "finalize"},
+    )
+    graph.add_edge("finalize", END)
+
+    effective_checkpointer = _build_memory_checkpointer() if checkpointer is None else checkpointer
+    return graph.compile(
+        checkpointer=effective_checkpointer,
+        interrupt_before=list(interrupt_before) if interrupt_before else None,
+        interrupt_after=list(interrupt_after) if interrupt_after else None,
+    )
+
+
 def resolve_extraction_findings(
     baseline: StartupKitBaseline,
     validation_report: ValidationReport,
@@ -305,24 +661,16 @@ def resolve_extraction_findings(
 ) -> Tuple[StartupKitBaseline, ValidationReport, Optional[List[str]]]:
     """Retry flagged single-field validation findings with narrow LLM prompts (RES-01/RES-02).
 
-    Each flagged finding with ``severity in ("error", "warning")`` and a non-null
-    ``field_path`` is retried up to ``max_retries`` times (defaulting to
-    ``config.max_extraction_retries``). Patches are applied onto a ``deepcopy`` under
-    a strict allowlist assertion so unrelated fields cannot drift. Each candidate is
-    re-validated via ``validate_and_repair_baseline`` and accepted only if the target
-    finding actually clears. Unresolved findings after exhaustion are returned as
-    human-readable ``escalation_notes`` for Fact Review.
+    Implemented internally as a LangGraph ``StateGraph`` (``resolver_node`` +
+    ``resolver_router`` + ``finalize``) with an in-memory ``MemorySaver`` checkpointer
+    (ARCH-03 Phase 1). Each graph step performs at most one single-field ``_FieldPatch``
+    attempt under all 6 RES-01/RES-02/RES-08/RES-10 behavioral invariants.
     """
     retries_limit = max(
         0,
         config.max_extraction_retries if max_retries is None else max_retries,
     )
-    current_baseline = baseline
-    current_report = validation_report
-    attempts_by_key: Dict[Tuple[str, Optional[str], Optional[str]], int] = {}
-    auto_clear_notes: List[str] = []
-
-    retryable_findings = _select_retryable_findings(current_report)
+    retryable_findings = _select_retryable_findings(validation_report)
     if retryable_findings:
         logger.warning(
             "Resolver selected %d retry-eligible finding(s): %s (max_retries=%d).",
@@ -330,181 +678,40 @@ def resolve_extraction_findings(
             [f"{f.invariant_id}:{f.field_path}" for f in retryable_findings],
             retries_limit,
         )
-    for finding in retryable_findings:
-        target_path = finding.field_path
-        assert target_path is not None
-        key = _finding_key(finding)
-
-        # Skip if an earlier retry in this pass already cleared this finding.
-        still_open = any(
-            f.severity in ("error", "warning") and _finding_key(f) == key
-            for f in current_report.findings
-        )
-        if not still_open:
-            continue
-
-        resolved = False
-        for attempt in range(1, retries_limit + 1):
-            attempts_by_key[key] = attempt
-            try:
-                current_value = _get_field_value(current_baseline, target_path)
-            except (AttributeError, IndexError, KeyError, ValueError) as exc:
-                logger.warning(
-                    "Resolver could not read field_path %r for %s: %s",
-                    target_path,
-                    finding.invariant_id,
-                    exc,
-                )
-                break
-
-            prompt = _build_targeted_prompt(finding, current_value, documents)
-            try:
-                patch = llm_client.generate_structured(
-                    prompt=prompt,
-                    schema=_FieldPatch,
-                    system_prompt=_RESOLVER_SYSTEM_PROMPT,
-                )
-            except Exception as exc:
-                logger.warning(
-                    "Resolver retry %d/%d failed for %s (%s): %s",
-                    attempt,
-                    retries_limit,
-                    finding.invariant_id,
-                    target_path,
-                    exc,
-                )
-                continue
-
-            if patch.field_path != target_path:
-                logger.warning(
-                    "Resolver retry %d/%d returned mismatched field_path %r (expected %r); ignoring.",
-                    attempt,
-                    retries_limit,
-                    patch.field_path,
-                    target_path,
-                )
-                continue
-
+    if retries_limit == 0:
+        for finding in retryable_findings:
             logger.warning(
-                "Resolver retry %d/%d generated _FieldPatch for %s (%s): %r -> %r.",
-                attempt,
-                retries_limit,
+                "Resolver exhausted retries (0) for %s (%s); leaving field unchanged for Fact Review.",
                 finding.invariant_id,
-                target_path,
-                current_value,
-                patch.value,
+                finding.field_path,
             )
 
-            before_fidelity = audit_extraction_fidelity(
-                current_baseline,
-                documents,
-                field_paths={target_path},
-            )
-            before_worst_tier = _worst_fidelity_tier(before_fidelity)
-            before_sigs = {
-                _fidelity_finding_signature(f)
-                for f in before_fidelity
-                if f.severity in ("error", "warning")
-            }
-
-            candidate = _apply_allowlisted_patch(
-                current_baseline,
-                target_path,
-                patch.value,
-                allowed_paths={target_path},
-            )
-            candidate_report = validate_and_repair_baseline(
-                candidate,
-                date_conflict_warning=date_conflict_warning,
-            )
-
-            # RES-08: Re-check extraction fidelity on the patched field only.
-            after_fidelity = audit_extraction_fidelity(
-                candidate,
-                documents,
-                field_paths={target_path},
-            )
-            after_worst_tier = _worst_fidelity_tier(after_fidelity)
-            after_sigs = {
-                _fidelity_finding_signature(f)
-                for f in after_fidelity
-                if f.severity in ("error", "warning")
-            }
-            new_fidelity_findings = after_sigs - before_sigs
-            if after_worst_tier > before_worst_tier or new_fidelity_findings:
-                logger.warning(
-                    "Resolver retry %d/%d for %s (%s) rejected due to BAS-12 fidelity regression "
-                    "(tier %d -> %d, %d new finding(s)).",
-                    attempt,
-                    retries_limit,
-                    finding.invariant_id,
-                    target_path,
-                    before_worst_tier,
-                    after_worst_tier,
-                    len(new_fidelity_findings),
-                )
-                continue
-
-            # Preserve unrelated BAS-12 findings from current_report and replace target_path's.
-            preserved_fidelity = [
-                f
-                for f in current_report.findings
-                if f.invariant_id == "BAS-12" and f.field_path != target_path
-            ]
-            candidate_report.findings.extend(preserved_fidelity)
-            candidate_report.findings.extend(after_fidelity)
-
-            target_still_flagged = any(
-                f.severity in ("error", "warning") and _finding_key(f) == key
-                for f in candidate_report.findings
-            )
-            if not target_still_flagged:
-                logger.warning(
-                    "Resolver retry %d/%d ACCEPTED for %s (%s); finding cleared.",
-                    attempt,
-                    retries_limit,
-                    finding.invariant_id,
-                    target_path,
-                )
-                if (
-                    finding.invariant_id == "BAS-12"
-                    and _RAID_DUE_DATE_PATH_RE.match(target_path)
-                    and current_value is not None
-                    and patch.value is None
-                ):
-                    auto_clear_notes.append(
-                        f"INFO (auto-cleared): BAS-12 ({target_path}) — Resolver removed ungrounded "
-                        f"due date '{current_value}' (no matching date in source documents). "
-                        f"Confirm no due date should apply, or enter one in Fact Review."
-                    )
-                current_baseline = candidate
-                current_report = candidate_report
-                resolved = True
-                break
-            else:
-                logger.warning(
-                    "Resolver retry %d/%d REJECTED for %s (%s); finding still flagged after re-validation.",
-                    attempt,
-                    retries_limit,
-                    finding.invariant_id,
-                    target_path,
-                )
-
-        if not resolved:
-            logger.warning(
-                "Resolver exhausted retries (%d) for %s (%s); leaving field unchanged for Fact Review.",
-                retries_limit,
-                finding.invariant_id,
-                target_path,
-            )
-
-    remaining_findings = [
-        f for f in current_report.findings if f.severity in ("error", "warning")
-    ]
-    notes: List[str] = []
-    if remaining_findings:
-        notes.extend(_format_escalation_notes(remaining_findings, attempts_by_key))
-    if auto_clear_notes:
-        notes.extend(auto_clear_notes)
-    escalation_notes = notes if notes else None
-    return current_baseline, current_report, escalation_notes
+    initial_state: ResolverState = {
+        "current_baseline": baseline,
+        "current_report": validation_report,
+        "documents": documents,
+        "date_conflict_warning": date_conflict_warning,
+        "max_retries": retries_limit,
+        "retryable_findings": retryable_findings,
+        "finding_index": 0,
+        "attempts_by_key": {},
+        "auto_clear_notes": [],
+        "escalation_notes": None,
+    }
+    recursion_limit = max(25, len(retryable_findings) * max(1, retries_limit) * 2 + 10)
+    app = build_resolver_graph()
+    final_state = app.invoke(
+        initial_state,
+        config={
+            "configurable": {
+                "thread_id": f"resolver-{uuid.uuid4()}",
+                "llm_client": llm_client,
+            },
+            "recursion_limit": recursion_limit,
+        },
+    )
+    return (
+        final_state["current_baseline"],
+        final_state["current_report"],
+        final_state["escalation_notes"],
+    )
