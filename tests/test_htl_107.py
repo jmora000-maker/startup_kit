@@ -91,7 +91,7 @@ def test_htl_107_pge_sow_real_extraction_pipeline_survives_into_deliverables_and
 
     # 3. Verify numeric fact extraction isolates the 5-day period
     facts = _extract_allowed_numeric_facts(baseline)
-    assert facts["milestone_acceptance_period_days"] == {5}
+    assert facts.milestone_acceptance_period_days == {5}
 
     # 4. Verify Slide 16 model contains both Review: and Deemed accepted: steps with 5 days
     model = build_slide16_model(baseline)
@@ -167,7 +167,7 @@ def test_htl_107_fact_review_correction_propagates_to_slide16_and_approval_expec
 
     # 4. Assert allowed numeric facts captures 5 days
     facts = _extract_allowed_numeric_facts(corrected)
-    assert 5 in facts["milestone_acceptance_period_days"]
+    assert 5 in facts.milestone_acceptance_period_days
 
     # 5. Assert Slide 16 generated model reconciles Review: and Deemed accepted: steps
     slide16 = build_slide16_model(corrected)
@@ -184,8 +184,8 @@ def test_htl_107_arc_10_day_milestone_acceptance_period_unaffected():
     validate_and_repair_baseline(arc)
 
     facts = _extract_allowed_numeric_facts(arc)
-    assert facts["milestone_acceptance_period_days"] == {10}
-    assert facts["dispute_escalation_days"] == {5}
+    assert facts.milestone_acceptance_period_days == {10}
+    assert facts.dispute_escalation_days == {5}
 
     slide16 = build_slide16_model(arc)
     c1_text = " ".join([f"{lbl} {body}" for lbl, body in slide16.cards[0].steps])

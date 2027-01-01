@@ -1,5 +1,6 @@
 """Pure builder module transforming StartupKitBaseline into ClientDeckModel (OUT-14)."""
 
+import logging
 import re
 from typing import List, Optional, Sequence, Tuple
 from src.core.interfaces import ILLMClient
@@ -10,6 +11,11 @@ from src.core.models import (
     StartupKitBaseline,
 )
 from src.config import strip_deliverable_boilerplate
+from src.generators.deck_numeric_facts import (
+    DeckNumericFacts,
+    extract_deck_numeric_facts,
+    validate_risk_target_dates,
+)
 from src.generators.kit_values import kit_header_values
 from src.generators.pmo_workbook.builder import build_workbook_model
 from src.generators.pmo_workbook.rows import WorkbookModel
@@ -31,6 +37,8 @@ from src.generators.client_deck.fit import (
     condense_solution_overview,
     condense_why_are_we_doing_this,
 )
+
+logger = logging.getLogger(__name__)
 
 COMMERCIAL_EXCLUSION_REGEX = re.compile(
     r"(?:\$\s*\d+(?:,\d{3})*(?:\.\d+)?(?:\s*[kKmMbB](?:illion)?)?)"
@@ -138,6 +146,7 @@ def build_slide5_model(
     llm_client: Optional[ILLMClient] = None,
     *,
     escalation_notes: Optional[List[str]] = None,
+    numeric_facts: Optional[DeckNumericFacts] = None,
 ) -> Slide5Model:
     """Build Slide 5 model (Project Success Agreement / Engagement Overview - Why We're Here) with financial scrubbing (HTL-50 / HTL-54 / HTL-116)."""
     is_programmatic = bool(baseline.contract_type and any(k in baseline.contract_type.strip().lower() for k in ("programmatic", "retainer")))
@@ -156,6 +165,7 @@ def build_slide5_model(
             max_chars=180,
             llm_client=llm_client,
             escalation_notes=escalation_notes,
+            numeric_facts=numeric_facts,
         )
 
     # Read extracted problem statement directly (HTL-54)
@@ -177,6 +187,7 @@ def build_slide5_model(
             max_chars=180,
             llm_client=llm_client,
             escalation_notes=escalation_notes,
+            numeric_facts=numeric_facts,
         )
 
     raw_summary = (
@@ -229,6 +240,7 @@ def build_slide6_model(
     wb: Optional[WorkbookModel] = None,
     *,
     escalation_notes: Optional[List[str]] = None,
+    numeric_facts: Optional[DeckNumericFacts] = None,
 ) -> Slide6Model:
     """Build Slide 6 model (What We Will Deliver / Focus) using canonical PMO Workbook schedule rows or agile workstreams (HTL-49 / HTL-50 / HTL-116)."""
     is_programmatic = bool(baseline.contract_type and any(k in baseline.contract_type.strip().lower() for k in ("programmatic", "retainer")))
@@ -521,6 +533,7 @@ def build_slide6_model(
             max_chars=300,
             llm_client=llm_client,
             escalation_notes=escalation_notes,
+            numeric_facts=numeric_facts,
         )
 
     # Out of Scope
@@ -548,7 +561,12 @@ def is_commercial_risk(risk: RiskAssumption) -> bool:
     return bool(COMMERCIAL_EXCLUSION_REGEX.search(text_corpus))
 
 
-def build_slide12_model(baseline: StartupKitBaseline) -> Slide12Model:
+def build_slide12_model(
+    baseline: StartupKitBaseline,
+    *,
+    numeric_facts: Optional[DeckNumericFacts] = None,
+    escalation_notes: Optional[List[str]] = None,
+) -> Slide12Model:
     """Build Slide 12 model (Initial Risk Register) excluding commercial risks with zero-fabrication fallback (HTL-50 / HTL-54)."""
     prob_map = {"high": 3, "medium": 2, "med": 2, "low": 1}
     impact_map = {"high": 3, "medium": 2, "med": 2, "low": 1}
@@ -622,6 +640,16 @@ def build_slide12_model(baseline: StartupKitBaseline) -> Slide12Model:
             )
         )
 
+    facts = numeric_facts if numeric_facts is not None else extract_deck_numeric_facts(baseline)
+    date_errors = validate_risk_target_dates(
+        [(ri.id, ri.target_date) for ri in risk_items if ri.severity_score > 0],
+        facts,
+    )
+    for err in date_errors:
+        logger.warning("%s", err)
+        if escalation_notes is not None and err not in escalation_notes:
+            escalation_notes.append(err)
+
     return Slide12Model(risks=risk_items)
 
 
@@ -675,27 +703,36 @@ def build_slide15_model(baseline: StartupKitBaseline) -> Slide15Model:
             if clean_ob and clean_ob != "[CONFIRMATION REQUIRED]" and not COMMERCIAL_EXCLUSION_REGEX.search(clean_ob):
                 due_val = due_schedule[due_idx % len(due_schedule)]
                 due_idx += 1
-                candidates.append(NextStepItem(owner=client_owner, action=clean_ob, due=due_val))
+                candidates.append(
+                    NextStepItem(owner=client_owner, action=clean_ob, due=due_val, due_source="synthetic_default")
+                )
 
-    # 2. Open dependencies & assumptions
+    # 2. Open dependencies & assumptions (prefer real required_validation_date over round-robin default)
     if baseline.dependencies_assumptions:
         for da in baseline.dependencies_assumptions:
             if (da.status or "").lower() in ("open", "unresolved", "active"):
                 if COMMERCIAL_EXCLUSION_REGEX.search(f"{da.category or ''} {da.description or ''}"):
                     continue
                 owner = client_owner if "client" in (da.description or "").lower() or "client" in (da.category or "").lower() else toptal_owner
-                due_val = due_schedule[due_idx % len(due_schedule)]
-                due_idx += 1
-                candidates.append(NextStepItem(owner=owner, action=da.description, due=due_val))
+                if da.required_validation_date:
+                    due_val = str(da.required_validation_date)
+                    due_source = "extracted"
+                else:
+                    due_val = due_schedule[due_idx % len(due_schedule)]
+                    due_idx += 1
+                    due_source = "synthetic_default"
+                candidates.append(
+                    NextStepItem(owner=owner, action=da.description, due=due_val, due_source=due_source)
+                )
 
     # 3. Unassigned role placeholders
     if baseline.charter:
         if baseline.charter.delivery_manager == "[UNASSIGNED - TO BE CONFIRMED]":
-            candidates.append(NextStepItem(owner=toptal_owner, action="Confirm Delivery Manager role assignment", due="Sprint 1 Day 1"))
+            candidates.append(NextStepItem(owner=toptal_owner, action="Confirm Delivery Manager role assignment", due="Sprint 1 Day 1", due_source="synthetic_default"))
         if baseline.charter.talent_pm == "[UNASSIGNED - TO BE CONFIRMED]":
-            candidates.append(NextStepItem(owner=toptal_owner, action="Confirm Talent PM role assignment", due="Sprint 1 Day 1"))
+            candidates.append(NextStepItem(owner=toptal_owner, action="Confirm Talent PM role assignment", due="Sprint 1 Day 1", due_source="synthetic_default"))
         if baseline.charter.pmo_lead == "[UNASSIGNED - TO BE CONFIRMED]":
-            candidates.append(NextStepItem(owner=toptal_owner, action="Confirm PMO Lead role assignment", due="Sprint 1 Day 1"))
+            candidates.append(NextStepItem(owner=toptal_owner, action="Confirm PMO Lead role assignment", due="Sprint 1 Day 1", due_source="synthetic_default"))
 
     # 4. Open contract ambiguities
     if baseline.sow_interpretation and baseline.sow_interpretation.ambiguity_notes:
@@ -703,13 +740,26 @@ def build_slide15_model(baseline: StartupKitBaseline) -> Slide15Model:
             if amb.strip() and amb.strip() != "[CONFIRMATION REQUIRED]" and not COMMERCIAL_EXCLUSION_REGEX.search(amb):
                 due_val = due_schedule[due_idx % len(due_schedule)]
                 due_idx += 1
-                candidates.append(NextStepItem(owner=client_owner, action=f"Clarify ambiguity: {amb.strip()}", due=due_val))
+                candidates.append(
+                    NextStepItem(owner=client_owner, action=f"Clarify ambiguity: {amb.strip()}", due=due_val, due_source="synthetic_default")
+                )
 
     # Zero-fabrication fallback if all candidates were scrubbed
     if not candidates:
         candidates = [
-            NextStepItem(owner="PMO Lead", action="[None identified in SOW · Open items tracked in Project Delivery Workbook]", due="Week 1")
+            NextStepItem(
+                owner="PMO Lead",
+                action="[None identified in SOW · Open items tracked in Project Delivery Workbook]",
+                due="TBD",
+                due_source="tbd",
+            )
         ]
+
+    # Normalize any explicit TBD due value
+    for item in candidates:
+        if not item.due or item.due.strip().upper() == "TBD":
+            item.due = "TBD"
+            item.due_source = "tbd"
 
     return Slide15Model(next_steps=candidates[:4])
 
@@ -722,10 +772,26 @@ def build_client_deck_model(
     """Build complete ClientDeckModel and populate trace manifest."""
     project_name = baseline.project_name or "Project Baseline"
     condensation_notes: List[str] = []
+    numeric_facts = extract_deck_numeric_facts(baseline)
     slide1 = build_slide1_model(baseline)
-    slide5 = build_slide5_model(baseline, llm_client=llm_client, escalation_notes=condensation_notes)
-    slide6 = build_slide6_model(baseline, llm_client=llm_client, wb=wb, escalation_notes=condensation_notes)
-    slide12 = build_slide12_model(baseline)
+    slide5 = build_slide5_model(
+        baseline,
+        llm_client=llm_client,
+        escalation_notes=condensation_notes,
+        numeric_facts=numeric_facts,
+    )
+    slide6 = build_slide6_model(
+        baseline,
+        llm_client=llm_client,
+        wb=wb,
+        escalation_notes=condensation_notes,
+        numeric_facts=numeric_facts,
+    )
+    slide12 = build_slide12_model(
+        baseline,
+        numeric_facts=numeric_facts,
+        escalation_notes=condensation_notes,
+    )
     slide15 = build_slide15_model(baseline)
 
     manifest = ClientDeckTraceManifest(project_name=project_name)
@@ -870,6 +936,7 @@ def build_client_deck_model(
     return ClientDeckModel(
         project_name=project_name,
         contract_type=baseline.contract_type or (baseline.charter.contract_type if baseline.charter else "") or "",
+        sprint_cadence_weeks=numeric_facts.sprint_cadence_weeks,
         slide1=slide1,
         slide5=slide5,
         slide6=slide6,

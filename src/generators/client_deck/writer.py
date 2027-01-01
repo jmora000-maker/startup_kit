@@ -1041,11 +1041,13 @@ def write_slide8_approach(slide, model: ClientDeckModel) -> None:
     if not is_programmatic:
         return
 
-    # Update slide header
+    # Update slide header derived from facts.sprint_cadence_weeks (defaults to two-week sprints if unstated)
+    from src.generators.deck_numeric_facts import format_sprint_cadence_title
+
     apply_slide_header_formatting(
         slide,
         kicker_text="ENGAGEMENT OVERVIEW",
-        title_text="Mobilize, deliver in two-week sprints, then close",
+        title_text=format_sprint_cadence_title(model.sprint_cadence_weeks),
         subtitle_text="Our strategic approach that adapts to how you work.",
     )
 

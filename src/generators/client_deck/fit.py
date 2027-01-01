@@ -19,6 +19,11 @@ from src.llm.prompts import (
     CONDENSE_SOLUTION_OVERVIEW_PROMPT,
     CONDENSE_WHY_ARE_WE_DOING_THIS_PROMPT,
 )
+from src.generators.deck_numeric_facts import (
+    DeckNumericFacts,
+    classify_day_claim_category,
+    extract_day_mentions,
+)
 from src.generators.onboarding_deck.layout import (
     AVG_CHAR_WIDTH_FACTOR,
     LINE_HEIGHT_FACTOR,
@@ -87,12 +92,14 @@ def critique_condensed_text(
     *,
     field_name: str,
     max_chars: int,
+    numeric_facts: Optional[DeckNumericFacts] = None,
 ) -> List[DeckCondensationFinding]:
-    """Run DCK-03 self-critique checks on an LLM-condensed narrative against its pre-condensation input.
+    """Run DCK-03/DCK-04 self-critique checks on an LLM-condensed narrative against its pre-condensation input.
 
     Attribution rule: only flags defects introduced by the condensation rewrite itself (length overflow,
     incomplete/ellipsis truncation, introduced numeric mismatch, introduced generic filler phrasing, or
-    complete loss of high-signal anchor acronyms/numbers from source_text).
+    complete loss of high-signal anchor acronyms/numbers from source_text). When ``numeric_facts`` is
+    provided, day-count claims in candidate prose are also verified strictly in-category (DCK-04).
     """
     findings: List[DeckCondensationFinding] = []
     source = str(source_text or "").strip()
@@ -199,6 +206,42 @@ def critique_condensed_text(
                 )
             )
 
+    # DCK-04: Category-aware day-count verification against DeckNumericFacts (no flattened union).
+    if numeric_facts is not None:
+        for sent in re.split(r"(?<=[.!?])\s+|\n+", cand):
+            day_mentions = extract_day_mentions(sent)
+            if not day_mentions:
+                continue
+            category = classify_day_claim_category(None, sent)
+            allowed_days = numeric_facts.days_for_category(category)
+            if allowed_days is None:
+                findings.append(
+                    DeckCondensationFinding(
+                        check_id="DCK-04",
+                        field_name=field_name,
+                        category="numeric_category_ambiguous",
+                        message=(
+                            f"{field_name}: day-count claim(s) {day_mentions} in sentence could not be "
+                            f"attributed to a verified baseline category: '{sent.strip()}'."
+                        ),
+                    )
+                )
+            else:
+                invalid_days = [d for d in day_mentions if d not in allowed_days]
+                if invalid_days:
+                    expected_str = str(sorted(allowed_days)) if allowed_days else "[]"
+                    findings.append(
+                        DeckCondensationFinding(
+                            check_id="DCK-04",
+                            field_name=field_name,
+                            category="numeric_category_mismatch",
+                            message=(
+                                f"{field_name}: day-count value(s) {invalid_days} do not match allowed "
+                                f"'{category}' values {expected_str} in sentence: '{sent.strip()}'."
+                            ),
+                        )
+                    )
+
     return findings
 
 
@@ -246,6 +289,7 @@ def _condense_with_critique_retry(
     max_retries: Optional[int] = None,
     escalation_notes: Optional[List[str]] = None,
     findings_out: Optional[List[DeckCondensationFinding]] = None,
+    numeric_facts: Optional[DeckNumericFacts] = None,
 ) -> str:
     """Execute an LLM condensation call with DCK-03 critique-and-retry, falling back deterministically on exhaustion."""
     retries_limit = config.max_deck_retries if max_retries is None else max(0, int(max_retries))
@@ -274,6 +318,7 @@ def _condense_with_critique_retry(
                     rewritten_clean,
                     field_name=field_name,
                     max_chars=max_chars,
+                    numeric_facts=numeric_facts,
                 )
                 if not findings:
                     logger.info(
@@ -461,6 +506,7 @@ def condense_problem_statement(
     max_retries: Optional[int] = None,
     escalation_notes: Optional[List[str]] = None,
     findings_out: Optional[List[DeckCondensationFinding]] = None,
+    numeric_facts: Optional[DeckNumericFacts] = None,
 ) -> str:
     """Condense problem statement into 1-2 concise sentences within max_chars preserving full semantic meaning via LLM rewriting (HTL-109 / DCK-03)."""
     clean = str(text or "").strip()
@@ -477,6 +523,7 @@ def condense_problem_statement(
         max_retries=max_retries,
         escalation_notes=escalation_notes,
         findings_out=findings_out,
+        numeric_facts=numeric_facts,
     )
 
 
@@ -488,6 +535,7 @@ def condense_why_are_we_doing_this(
     max_retries: Optional[int] = None,
     escalation_notes: Optional[List[str]] = None,
     findings_out: Optional[List[DeckCondensationFinding]] = None,
+    numeric_facts: Optional[DeckNumericFacts] = None,
 ) -> str:
     """Condense 'Why are we doing this' purpose into 1-2 concise sentences within max_chars preserving full strategic intent via LLM rewriting (HTL-109 / DCK-03)."""
     clean = str(text or "").strip()
@@ -504,6 +552,7 @@ def condense_why_are_we_doing_this(
         max_retries=max_retries,
         escalation_notes=escalation_notes,
         findings_out=findings_out,
+        numeric_facts=numeric_facts,
     )
 
 
@@ -515,6 +564,7 @@ def condense_solution_overview(
     max_retries: Optional[int] = None,
     escalation_notes: Optional[List[str]] = None,
     findings_out: Optional[List[DeckCondensationFinding]] = None,
+    numeric_facts: Optional[DeckNumericFacts] = None,
 ) -> str:
     """Condense solution overview into 2-3 cohesive sentences within max_chars preserving full semantic meaning via LLM rewriting (HTL-109 / DCK-03)."""
     clean = str(text or "").strip()
@@ -531,6 +581,7 @@ def condense_solution_overview(
         max_retries=max_retries,
         escalation_notes=escalation_notes,
         findings_out=findings_out,
+        numeric_facts=numeric_facts,
     )
 
 

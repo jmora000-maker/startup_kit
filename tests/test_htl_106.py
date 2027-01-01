@@ -29,21 +29,21 @@ def test_htl_106_numeric_fact_extraction():
     pge = _build_pge_baseline()
     pge.deliverables[0].rejection_rework_path = "Up to 3 repeated remediation attempts upon written notice."
     pge_facts = _extract_allowed_numeric_facts(pge)
-    assert 5 in pge_facts["milestone_acceptance_period_days"]
-    assert 5 in pge_facts["day_counts"]
-    assert 3 not in pge_facts["day_counts"]  # 3 is an attempt count, not a review day count
-    assert 3 in pge_facts["attempt_counts"]
+    assert 5 in pge_facts.milestone_acceptance_period_days
+    assert not hasattr(pge_facts, "day_counts")
+    assert 3 not in pge_facts.milestone_acceptance_period_days  # 3 is an attempt count, not a review day count
+    assert 3 in pge_facts.attempt_counts
 
     # 2. ARC baseline (10 business days Milestone Acceptance Period, 5 business days dispute escalation, 30-day warranty)
     arc = load_baseline("arc_application_implementation")
     arc_facts = _extract_allowed_numeric_facts(arc)
-    assert arc_facts["milestone_acceptance_period_days"] == {10}
-    assert arc_facts["dispute_escalation_days"] == {5}
-    assert 30 in arc_facts["operational_warranty_days"]
-    assert 10 in arc_facts["day_counts"]
-    assert 5 in arc_facts["day_counts"]
-    assert 30 in arc_facts["day_counts"]
-    assert 7 not in arc_facts["day_counts"]
+    assert arc_facts.milestone_acceptance_period_days == {10}
+    assert arc_facts.dispute_escalation_days == {5}
+    assert 30 in arc_facts.operational_warranty_days
+    assert not hasattr(arc_facts, "day_counts")
+    assert 7 not in arc_facts.milestone_acceptance_period_days
+    assert 7 not in arc_facts.dispute_escalation_days
+    assert 7 not in arc_facts.operational_warranty_days
 
 
 def test_htl_106_distinguish_milestone_acceptance_period_from_dispute_and_warranty():
@@ -53,14 +53,14 @@ def test_htl_106_distinguish_milestone_acceptance_period_from_dispute_and_warran
     facts = _extract_allowed_numeric_facts(arc)
 
     # Core defined term: Milestone Acceptance Period must be 10 days, not 5 (dispute) or 30 (warranty)
-    assert facts["milestone_acceptance_period_days"] == {10}, (
-        f"Expected Milestone Acceptance Period to be exactly {{10}}, got {facts['milestone_acceptance_period_days']}"
+    assert facts.milestone_acceptance_period_days == {10}, (
+        f"Expected Milestone Acceptance Period to be exactly {{10}}, got {facts.milestone_acceptance_period_days}"
     )
-    assert facts["dispute_escalation_days"] == {5}, (
-        f"Expected dispute escalation sub-step to be {{5}}, got {facts['dispute_escalation_days']}"
+    assert facts.dispute_escalation_days == {5}, (
+        f"Expected dispute escalation sub-step to be {{5}}, got {facts.dispute_escalation_days}"
     )
-    assert 30 in facts["operational_warranty_days"], (
-        f"Expected 30-day operational warranty to be tracked, got {facts['operational_warranty_days']}"
+    assert 30 in facts.operational_warranty_days, (
+        f"Expected 30-day operational warranty to be tracked, got {facts.operational_warranty_days}"
     )
 
     # Verify ARC narrative retains 10-day review and 30-day warranty without stripping
@@ -160,10 +160,10 @@ def test_htl_106_category_aware_validation_catches_cross_category_conflation():
     arc = load_baseline("arc_application_implementation")
     facts = _extract_allowed_numeric_facts(arc)
 
-    # Confirm baseline facts are segregated
-    assert facts["milestone_acceptance_period_days"] == {10}
-    assert facts["dispute_escalation_days"] == {5}
-    assert 5 in facts["day_counts"]  # 5 is in the union!
+    # Confirm baseline facts are segregated (and no flattened day_counts union exists)
+    assert facts.milestone_acceptance_period_days == {10}
+    assert facts.dispute_escalation_days == {5}
+    assert not hasattr(facts, "day_counts")
 
     conflated_narrative = (
         "**Inputs ready:** Client provisions environment and SME availability.\n"

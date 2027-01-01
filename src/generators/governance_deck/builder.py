@@ -6,6 +6,12 @@ from typing import Dict, List, Optional, Tuple
 from src.config import sanitize_financial_text
 from src.core.interfaces import ILLMClient
 from src.core.models import StartupKitBaseline
+from src.generators.deck_numeric_facts import (
+    DeckNumericFacts,
+    classify_day_claim_category,
+    extract_day_mentions,
+    extract_deck_numeric_facts,
+)
 from src.generators.kit_values import kit_header_values
 from src.generators.onboarding_deck.textrules import is_placeholder_text
 from src.generators.pmo_workbook.builder import DEFENSIVE_FILTER_REGEX, build_workbook_model
@@ -248,173 +254,17 @@ def _sanitize_no_names(text: str, baseline: Optional[StartupKitBaseline] = None)
     return cleaned.strip()
 
 
-def _extract_allowed_numeric_facts(baseline: Optional[StartupKitBaseline]) -> Dict[str, Set[int]]:
-    """Extract valid numeric facts (Milestone Acceptance Period, rework attempts, dispute escalation, warranty)
-    strictly from structured baseline data (HTL-106).
-    
-    Specifically isolates the Milestone Acceptance Period from other day-count figures such as dispute
-    escalation sub-steps or operational warranty durations.
-    """
-    if not baseline:
-        return {
-            "milestone_acceptance_period_days": set(),
-            "dispute_escalation_days": set(),
-            "operational_warranty_days": set(),
-            "day_counts": set(),
-            "attempt_counts": set(),
-        }
-
-    milestone_acceptance_period_days: Set[int] = set()
-    dispute_escalation_days: Set[int] = set()
-    operational_warranty_days: Set[int] = set()
-    attempt_counts: Set[int] = set()
-    other_day_counts: Set[int] = set()
-
-    # 1. Deliverables (review windows, rework paths, criteria, descriptions)
-    if baseline.deliverables:
-        for d in baseline.deliverables:
-            rw = d.review_window or ""
-            for m in re.finditer(r'\b(\d+)\s*(?:[-/]\s*)?(?:(?:business|calendar|working)\s*[-/]?\s*)?days?\b', rw, re.IGNORECASE):
-                milestone_acceptance_period_days.add(int(m.group(1)))
-
-            rp = d.rejection_rework_path or ""
-            for m in re.finditer(r'\b(\d+)\s*(?:[-/]\s*)?(?:repeated\s+)?(?:remediation\s+|rework\s+)?attempts?\b', rp, re.IGNORECASE):
-                attempt_counts.add(int(m.group(1)))
-            for m in re.finditer(r'\b(\d+)\s*(?:[-/]\s*)?(?:(?:business|calendar|working)\s*[-/]?\s*)?days?\b', rp, re.IGNORECASE):
-                other_day_counts.add(int(m.group(1)))
-
-    # 2. SOW Interpretation (approval expectations, constraints, ambiguity notes)
-    if baseline.sow_interpretation:
-        s = baseline.sow_interpretation
-        appr = s.approval_expectations or ""
-
-        # Milestone Acceptance Period patterns in approval expectations:
-        for m in re.finditer(r'(?:milestone\s+acceptance\s+period|acceptance\s+period|review\s+(?:window|period)|acceptance\s+window)\s*(?:is|of|for|=|:)?\s*(?:an?\s+)?(?:additional\s+)?(\d+)\s*(?:[-/]\s*)?(?:(?:business|calendar|working)\s*[-/]?\s*)?days?', appr, re.IGNORECASE):
-            milestone_acceptance_period_days.add(int(m.group(1)))
-        for m in re.finditer(r'(\d+)\s*(?:[-/]\s*)?(?:(?:business|calendar|working)\s*[-/]?\s*)?days?\s*(?:from\s+(?:the\s+date\s+of\s+)?notice|\(the\s+[\'\"“]Milestone\s+Acceptance\s+Period[\'\"”]\)|\s*to\s+(?:evaluate|review|test|accept)|of\s+Milestone)', appr, re.IGNORECASE):
-            milestone_acceptance_period_days.add(int(m.group(1)))
-        for m in re.finditer(r'evaluate(?:,\s*review)?\s+and(?:/or)?\s+test\s+(?:the\s+work\s+output\s+)?(?:within\s+)?(\d+)\s*(?:[-/]\s*)?(?:(?:business|calendar|working)\s*[-/]?\s*)?days?', appr, re.IGNORECASE):
-            milestone_acceptance_period_days.add(int(m.group(1)))
-
-        # Dispute escalation sub-steps in approval expectations:
-        for m in re.finditer(r'(?:level\s+(?:one|two|three|1|2|3)|dispute\s+escalation|dispute\s+resolution|dispute\s+protocol).*?(\d+)\s*(?:business|calendar|working)?\s*days?', appr, re.IGNORECASE):
-            dispute_escalation_days.add(int(m.group(1)))
-
-        # Rework attempt limits:
-        for m in re.finditer(r'\b(\d+)\s*(?:[-/]\s*)?(?:repeated\s+)?(?:remediation\s+|rework\s+)?attempts?\b', appr, re.IGNORECASE):
-            attempt_counts.add(int(m.group(1)))
-
-        # Operational stability / warranty:
-        for m in re.finditer(r'\b(\d+)\s*(?:[-/]\s*)?days?\s*(?:operational\s+stability|warranty|defect\s+watch|hypercare|cure\s+period)\b', appr, re.IGNORECASE):
-            operational_warranty_days.add(int(m.group(1)))
-        for m in re.finditer(r'(?:operational\s+stability|warranty|defect\s+watch|hypercare|cure\s+period).*?(\d+)\s*(?:[-/]\s*)?days?\b', appr, re.IGNORECASE):
-            operational_warranty_days.add(int(m.group(1)))
-
-        # Stated general day counts from approval expectations, constraints, and ambiguity notes:
-        for text in [appr, *(s.constraints or []), *(s.ambiguity_notes or [])]:
-            for m in re.finditer(r'\b(\d+)\s*(?:[-/]\s*)?(?:(?:business|calendar|working)\s*[-/]?\s*)?days?\b', text, re.IGNORECASE):
-                other_day_counts.add(int(m.group(1)))
-
-    # 3. Contract Ambiguities
-    if baseline.contract_ambiguities:
-        for a in baseline.contract_ambiguities:
-            combined_amb = f"{a.conflicting_clauses or ''} {a.recommended_clarification or ''}"
-            for m in re.finditer(r'(?:level\s+(?:one|two|three|1|2|3)|dispute\s+escalation|dispute\s+resolution|dispute\s+protocol).*?(\d+)\s*(?:business|calendar|working)?\s*days?', combined_amb, re.IGNORECASE):
-                dispute_escalation_days.add(int(m.group(1)))
-            for m in re.finditer(r'\b(\d+)\s*(?:[-/]\s*)?days?\s*(?:operational\s+stability|warranty|defect\s+watch|hypercare)\b', combined_amb, re.IGNORECASE):
-                operational_warranty_days.add(int(m.group(1)))
-            for m in re.finditer(r'\b(\d+)\s*(?:[-/]\s*)?(?:repeated\s+)?(?:remediation\s+|rework\s+)?attempts?\b', combined_amb, re.IGNORECASE):
-                attempt_counts.add(int(m.group(1)))
-
-    # 4. Charter
-    if baseline.charter:
-        c = baseline.charter
-        charter_text = " ".join([
-            *(c.exclusions or []),
-            *(c.success_criteria or []),
-            *(c.key_milestones_summary or []),
-            *(c.delivery_objectives or []),
-            *(c.high_level_scope or []),
-            c.solution_overview or "",
-        ])
-        for m in re.finditer(r'\b(\d+)\s*(?:[-/]\s*)?days?\s*(?:operational\s+stability|warranty|defect\s+watch|hypercare)\b', charter_text, re.IGNORECASE):
-            operational_warranty_days.add(int(m.group(1)))
-
-    all_day_counts = (
-        milestone_acceptance_period_days
-        | dispute_escalation_days
-        | operational_warranty_days
-        | other_day_counts
-    )
-
-    return {
-        "milestone_acceptance_period_days": milestone_acceptance_period_days,
-        "dispute_escalation_days": dispute_escalation_days,
-        "operational_warranty_days": operational_warranty_days,
-        "day_counts": all_day_counts,
-        "attempt_counts": attempt_counts,
-    }
+def _extract_allowed_numeric_facts(baseline: Optional[StartupKitBaseline]) -> DeckNumericFacts:
+    """Extract strictly categorized numeric and date facts via the shared DCK-04 module."""
+    return extract_deck_numeric_facts(baseline)
 
 
 logger = logging.getLogger(__name__)
 
 
 def _determine_step_day_category(label: Optional[str], sentence: str) -> str:
-    """Determine the numeric fact category for a given step label and sentence (HTL-106).
-    
-    Returns one of:
-      - 'milestone_acceptance_period': for core milestone review, submission, deemed acceptance, sign-off, or decision rules
-      - 'dispute_escalation': for dispute protocols, escalation levels, or dispute sub-steps
-      - 'operational_warranty': for warranty, hypercare, operational stability, or defect watch
-      - 'rework_remediation': for defect triage, remediation, rework, or cure periods
-      - 'ambiguous': fallback when category cannot be definitively determined
-    """
-    clean_lbl = label.lower().strip(" :*#_-") if label else ""
-    full_text = f"{clean_lbl} {sentence}".lower()
-
-    # 1. Dispute / escalation checks
-    if clean_lbl in {"exceptions", "escalation", "dispute", "dispute protocols", "dispute resolution"}:
-        return "dispute_escalation"
-    if re.search(r'\b(?:dispute\s+escalation|dispute\s+protocol|dispute\s+resolution|dispute|escalat(?:ion|e)|level\s+(?:one|two|three|1|2|3))\b', full_text):
-        return "dispute_escalation"
-
-    # 2. Operational warranty / hypercare checks
-    if clean_lbl in {"warranty", "hypercare", "operational stability", "defect watch"}:
-        return "operational_warranty"
-    if re.search(r'\b(?:operational\s+stability|warranty|hypercare|defect\s+watch)\b', full_text):
-        return "operational_warranty"
-
-    # 3. Core Milestone Acceptance Period checks (Card 1 and Card 3 core acceptance mechanics)
-    if clean_lbl in {
-        "review", "client review", "review period", "review and slas", "acceptance period", "evaluation",
-        "submission", "formal submission", "milestone submission", "decisions", "decision",
-        "deemed accepted", "deemed acceptance", "passive acceptance", "passive sign-off",
-        "sign-off", "sign-off and invoicing", "certification", "acceptance certification",
-        "next gate", "billing gate", "invoicing"
-    }:
-        return "milestone_acceptance_period"
-
-    if re.search(r'\b(?:milestone\s+acceptance\s+period|acceptance\s+(?:period|window|clock)|evaluate(?:,\s*review)?(?:\s+and\s+test)?|review\s+(?:window|period|deliverables)|deemed\s+accept|passive\s+accept|passive\s+sign-off|notice\s+of\s+(?:failure|completion)|decision\s+request)\b', full_text):
-        return "milestone_acceptance_period"
-
-    # 4. Defect triage / rework / remediation / cure
-    if clean_lbl in {
-        "triage", "defect triage", "non-conformance", "deficiency", "defect notice",
-        "remediation", "remedy", "rework", "rework limit", "repeated attempts",
-        "cure period", "cure", "rejection", "rejection path"
-    }:
-        return "rework_remediation"
-    if re.search(r'\b(?:defect|non-conformance|deficiency|remediation|rework|cure\s+period|rejection)\b', full_text):
-        return "rework_remediation"
-
-    # 5. Technical prerequisites / inputs / execution steps
-    if clean_lbl in {
-        "inputs ready", "prerequisites", "prerequisite", "execution", "execution and tracking",
-        "delivery", "milestone delivery", "deliverable-specific rules", "deliverable rules"
-    }:
-        return "prerequisites_and_execution"
-
-    return "ambiguous"
+    """Determine the numeric fact category for a given step label and sentence (HTL-106 / DCK-04)."""
+    return classify_day_claim_category(label, sentence)
 
 
 def _condense_step_body(label: Optional[str], body: str) -> str:
@@ -454,7 +304,12 @@ def _condense_step_body(label: Optional[str], body: str) -> str:
     return primary
 
 
-def _sanitize_acceptance_narrative(text: str, baseline: Optional[StartupKitBaseline] = None) -> str:
+def _sanitize_acceptance_narrative(
+    text: str,
+    baseline: Optional[StartupKitBaseline] = None,
+    *,
+    escalation_notes: Optional[List[str]] = None,
+) -> str:
     """Sanitize acceptance narrative: remove financial dollar amounts, administrative/commercial prerequisites
     (Purchase Orders, NDAs, invoicing setup), fabricated turnaround assumptions, contradictory weekly status
     acceptance loops, individual person names, ungrounded numeric timeframes, and redundant deliverable-specific/execution rules (HTL-74, HTL-98, HTL-99, HTL-103, HTL-105, HTL-106)."""
@@ -512,32 +367,30 @@ def _sanitize_acceptance_narrative(text: str, baseline: Optional[StartupKitBasel
             )
             s_mod = re.sub(r'(?i)Client Contact Client Contact', 'Client Contact', s_mod)
 
-            # 4. Category-aware numeric fact verification: validate day counts against specific baseline category (HTL-106)
+            # 4. Category-aware numeric fact verification: validate day counts strictly per category (HTL-106 / DCK-04)
             if has_baseline:
-                day_mentions = [
-                    int(m) for m in re.findall(
-                        r'\b(\d+)\s*(?:[-/]\s*)?(?:(?:business|calendar|working)\s*[-/]?\s*)?days?\b',
-                        s_mod,
-                        re.IGNORECASE,
-                    )
-                ]
+                day_mentions = extract_day_mentions(s_mod)
                 if day_mentions:
                     category = _determine_step_day_category(label, s_mod)
-                    if category == "milestone_acceptance_period":
-                        allowed_cat_days = facts.get("milestone_acceptance_period_days", set())
-                    elif category == "dispute_escalation":
-                        allowed_cat_days = facts.get("dispute_escalation_days", set())
-                    elif category == "operational_warranty":
-                        allowed_cat_days = facts.get("operational_warranty_days", set())
-                    elif category in {"rework_remediation", "prerequisites_and_execution"}:
-                        allowed_cat_days = facts.get("day_counts", set())
-                    else:
+                    allowed_cat_days = facts.days_for_category(category)
+                    if allowed_cat_days is None:
+                        display_label = label or "<unlabeled>"
                         logger.warning(
-                            "Acceptance narrative day-count validation fell back to flattened union for ambiguous step [label=%s]: '%s'",
-                            label,
+                            "DCK-04 ambiguous acceptance narrative claim dropped and escalated to Fact Review "
+                            "[label=%s, day_values=%s]: '%s'",
+                            display_label,
+                            day_mentions,
                             s_mod,
                         )
-                        allowed_cat_days = facts.get("day_counts", set())
+                        if escalation_notes is not None:
+                            note = (
+                                f"DCK-04 dropped ambiguous acceptance-narrative claim "
+                                f"[label={display_label}, days={day_mentions}] "
+                                f"for Fact Review: {s_mod.strip()}"
+                            )
+                            if note not in escalation_notes:
+                                escalation_notes.append(note)
+                        continue
 
                     if any(d not in allowed_cat_days for d in day_mentions):
                         continue
@@ -680,16 +533,24 @@ def _build_acceptance_cards(narrative_text: str) -> List[AcceptanceCardData]:
     ]
 
 
-def build_slide16_model(baseline: StartupKitBaseline) -> Slide16AcceptanceNarrativeModel:
-    """Build Slide 16 model (How Milestone Acceptance Works) using dual-tier synthesis and 3-card classification (HTL-72 / HTL-74 / HTL-98 / HTL-99 / HTL-105 / HTL-106 / HTL-107)."""
+def build_slide16_model(
+    baseline: StartupKitBaseline,
+    *,
+    escalation_notes: Optional[List[str]] = None,
+) -> Slide16AcceptanceNarrativeModel:
+    """Build Slide 16 model (How Milestone Acceptance Works) using dual-tier synthesis and 3-card classification (HTL-72 / HTL-74 / HTL-98 / HTL-99 / HTL-105 / HTL-106 / HTL-107 / DCK-04)."""
     sow = baseline.sow_interpretation
     facts = _extract_allowed_numeric_facts(baseline)
-    ms_days_set = facts.get("milestone_acceptance_period_days", set())
+    ms_days_set = facts.milestone_acceptance_period_days
     verified_rw_days = min(ms_days_set) if ms_days_set else None
 
     # Tier 1: LLM synthesized acceptance process narrative
     if sow and sow.acceptance_process_narrative and sow.acceptance_process_narrative.strip():
-        narrative = _sanitize_acceptance_narrative(sow.acceptance_process_narrative.strip(), baseline=baseline)
+        narrative = _sanitize_acceptance_narrative(
+            sow.acceptance_process_narrative.strip(),
+            baseline=baseline,
+            escalation_notes=escalation_notes,
+        )
 
         # HTL-107: Reconcile Review: and Deemed accepted: steps if missing or stripped
         if verified_rw_days is not None:
@@ -718,7 +579,11 @@ def build_slide16_model(baseline: StartupKitBaseline) -> Slide16AcceptanceNarrat
                     new_lines.append(f"**Deemed accepted:** If Client provides no written notice of failure within the {verified_rw_days}-business-day window, milestone is deemed accepted.")
 
                 narrative = "\n".join(new_lines)
-                narrative = _sanitize_acceptance_narrative(narrative, baseline=baseline)
+                narrative = _sanitize_acceptance_narrative(
+                    narrative,
+                    baseline=baseline,
+                    escalation_notes=escalation_notes,
+                )
 
         cards = _build_acceptance_cards(narrative)
         return Slide16AcceptanceNarrativeModel(
@@ -791,7 +656,11 @@ def build_slide16_model(baseline: StartupKitBaseline) -> Slide16AcceptanceNarrat
         steps.append("Deemed accepted & Sign-off: Milestone is deemed accepted if client does not provide written notice of non-conformance before the review window expires, followed by formal milestone certification and invoice release.")
 
     narrative = "\n".join(steps)
-    clean_narrative = _sanitize_acceptance_narrative(narrative, baseline=baseline)
+    clean_narrative = _sanitize_acceptance_narrative(
+        narrative,
+        baseline=baseline,
+        escalation_notes=escalation_notes,
+    )
     cards = _build_acceptance_cards(clean_narrative)
     return Slide16AcceptanceNarrativeModel(
         narrative=clean_narrative,
@@ -1061,6 +930,7 @@ def build_slide19_model(baseline: StartupKitBaseline) -> Slide19NextStepsModel:
             owner=st.owner,
             action=st.action,
             due=st.due,
+            due_source=st.due_source,
         )
         for st in s15.next_steps
     ]
@@ -1096,7 +966,7 @@ def build_governance_deck_model(
     )
     slide14_overview = build_slide14_overview_model(baseline)
     slide15 = build_slide15_model(baseline, wb=wb)
-    slide16 = build_slide16_model(baseline)
+    slide16 = build_slide16_model(baseline, escalation_notes=condensation_notes)
     slide17 = build_slide17_model(baseline, wb=wb)
     slide18 = build_slide18_model(baseline)
     slide19 = build_slide19_model(baseline)

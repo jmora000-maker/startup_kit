@@ -1,7 +1,7 @@
 """Data specification for Client Kickoff Deck generator (OUT-14)."""
 
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import List, Literal, Optional
 from src.generators.client_deck.trace import ClientDeckTraceManifest
 
 
@@ -59,6 +59,7 @@ class NextStepItem:
     owner: str
     action: str
     due: str = "TBD"
+    due_source: Literal["extracted", "synthetic_default", "tbd"] = "synthetic_default"
 
 
 @dataclass
@@ -77,5 +78,6 @@ class ClientDeckModel:
     slide12: Slide12Model
     slide15: Slide15Model
     contract_type: str = ""
+    sprint_cadence_weeks: Optional[int] = None
     manifest: ClientDeckTraceManifest = field(default_factory=lambda: ClientDeckTraceManifest(project_name=""))
     condensation_escalation_notes: List[str] = field(default_factory=list)

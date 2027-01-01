@@ -1,7 +1,7 @@
 """Data specification for PS Governance Kickoff Deck generator (HTL-72)."""
 
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from typing import List, Literal, Optional, Tuple
 from src.generators.governance_deck.trace import GovernanceDeckTraceManifest
 
 
@@ -154,6 +154,7 @@ class NextStepItem:
     owner: str
     action: str
     due: str = "TBD"
+    due_source: Literal["extracted", "synthetic_default", "tbd"] = "synthetic_default"
 
 
 @dataclass
