@@ -324,9 +324,9 @@ ARCH-10: External-validity tool calls on every artifact-producing node — today
 | --- | --- | --- | --- |
 | DCK-01 | PS Governance Kickoff deck content is generated, not copied, from the approved facts — no shared object graph with the Client Kickoff Deck | New | Verify no shared object graph between the two decks’ generation paths |
 | DCK-02 | A sample of generated slides shows content traceable to a specific extracted fact, not generic boilerplate, for both decks | New | Manual trace-back on a slide sample |
-| DCK-03 | Self-critique flags boilerplate/generic phrasing not tied to an extracted fact | New | Internal testing before ship |
-| DCK-04 | Self-critique flags a day-count, deadline, or numeric claim that doesn’t match a real extracted fact, checked against that fact’s own category rather than a flattened union of all day-counts | New | The category-aware check `HTL-106` had to add after a category-blind first pass let a conflation through |
-| DCK-05 | Self-critique flags text/layout overflow before it reaches a reviewer, with a regression test per deliverable | New | Per `HTL-76`: no fix counted done without its regression test |
+| DCK-03 | Self-critique flags boilerplate/generic phrasing not tied to an extracted fact | New — investigation-first prompt sent (2027-01-01), covering the LLM-vs-deterministic question for DCK-03/04/05 (mirrors BAS-02’s investigation) | Internal testing before ship |
+| DCK-04 | Self-critique flags a day-count, deadline, or numeric claim that doesn’t match a real extracted fact, checked against that fact’s own category rather than a flattened union of all day-counts | New — investigation-first prompt sent (2027-01-01), same investigation as DCK-03/05 (covers category-aware numeric/date claim checking per HTL-106) | The category-aware check `HTL-106` had to add after a category-blind first pass let a conflation through |
+| DCK-05 | Self-critique flags text/layout overflow before it reaches a reviewer, with a regression test per deliverable | New — investigation-first prompt sent (2027-01-01), same investigation as DCK-03/04 (covers existing overflow-detection mechanisms per HTL-76) | Per `HTL-76`: no fix counted done without its regression test |
 | DCK-06 | Regression: less “needs rewrite” review feedback than the current baseline | New | Run against the existing oracle suite’s decks |
 
 ## Agent spec: Weekly Status Report
