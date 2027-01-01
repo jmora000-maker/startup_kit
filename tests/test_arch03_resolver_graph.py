@@ -655,3 +655,88 @@ def test_memory_saver_interrupt_and_resume_mid_retry_loop():
     assert final_state["current_baseline"].model_dump_json() == ref_base.model_dump_json()
     assert final_state["current_report"].model_dump_json() == ref_report.model_dump_json()
     assert final_state["escalation_notes"] == ref_notes
+
+
+# ---------------------------------------------------------------------------
+# RES-13: source_corpus sentinel exclusion & invariant-specific escalation labels
+# ---------------------------------------------------------------------------
+
+def test_res13_source_corpus_excluded_from_retry_and_skips_attribute_error(caplog):
+    corpus_finding = ValidationFinding(
+        invariant_id="BAS-12",
+        severity="warning",
+        field_path="source_corpus",
+        message="[corpus_incomplete] Source corpus appears truncated.",
+    )
+    real_finding = ValidationFinding(
+        invariant_id="INV-18",
+        severity="warning",
+        field_path="sow_awarded_date",
+        message="Missing award date.",
+    )
+    report = ValidationReport(findings=[corpus_finding, real_finding])
+
+    retryable = _select_retryable_findings(report)
+    assert [f.field_path for f in retryable] == ["sow_awarded_date"]
+
+    # End-to-end: only the sentinel finding present -> 0 LLM calls, no AttributeError log,
+    # escalated immediately without retry.
+    corpus_only_report = ValidationReport(findings=[corpus_finding])
+    llm = _SequenceLLM([])
+    baseline = _baseline_with_inv23()
+
+    with caplog.at_level("WARNING", logger="src.agentic.resolver"):
+        resolved, _, notes = resolve_extraction_findings(
+            baseline=baseline,
+            validation_report=corpus_only_report,
+            documents=_sample_docs(),
+            llm_client=llm,
+            max_retries=2,
+        )
+
+    assert llm.prompts == []
+    assert resolved == baseline
+    assert not any("could not read field_path" in rec.message for rec in caplog.records)
+    assert not any("AttributeError" in rec.message for rec in caplog.records)
+    assert notes == [
+        "BAS-12 (source_corpus): escalated without retry (not a single-field target). "
+        "[corpus_incomplete] Source corpus appears truncated."
+    ]
+
+
+def test_res13_format_escalation_notes_invariant_specific_labels():
+    findings = [
+        ValidationFinding(
+            invariant_id="INV-01",
+            severity="warning",
+            field_path=None,
+            message="Gate count mismatch.",
+        ),
+        ValidationFinding(
+            invariant_id="INV-38",
+            severity="warning",
+            field_path=None,
+            message="Conflicting award dates across documents.",
+        ),
+        ValidationFinding(
+            invariant_id="INV-39",
+            severity="warning",
+            field_path=None,
+            message="Deliverable count (20) does not match SOW Work Output item count (4).",
+        ),
+        ValidationFinding(
+            invariant_id="INV-99",
+            severity="warning",
+            field_path=None,
+            message="Future cross-field check.",
+        ),
+    ]
+
+    notes = _format_escalation_notes(findings, attempts_by_key={})
+
+    assert notes == [
+        "INV-01: escalated without retry (human decision required). Gate count mismatch.",
+        "INV-38: escalated without retry (human decision required). Conflicting award dates across documents.",
+        "INV-39: escalated without retry (granularity/re-extraction check). Deliverable count (20) does not match SOW Work Output item count (4).",
+        "INV-99: escalated without retry (not a single-field target). Future cross-field check.",
+    ]

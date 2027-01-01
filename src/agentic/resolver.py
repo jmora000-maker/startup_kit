@@ -47,6 +47,12 @@ _FIDELITY_TIER_RANK: Dict[str, int] = {
     PROVENANCE_UNGROUNDED: 2,
     PROVENANCE_SUPPORTING_CONFLICTS_SOW: 3,
 }
+_NON_RETRYABLE_FIELD_PATHS: Set[str] = {"source_corpus"}
+_NON_SINGLE_FIELD_ESCALATION_LABELS: Dict[str, str] = {
+    "INV-01": "human decision required",
+    "INV-38": "human decision required",
+    "INV-39": "granularity/re-extraction check",
+}
 
 _RESOLVER_SYSTEM_PROMPT = (
     "You are a precision data-extraction verifier. "
@@ -116,7 +122,11 @@ def _select_retryable_findings(report: ValidationReport) -> List[ValidationFindi
     return [
         finding
         for finding in report.findings
-        if finding.severity in ("error", "warning") and finding.field_path is not None
+        if (
+            finding.severity in ("error", "warning")
+            and finding.field_path is not None
+            and finding.field_path not in _NON_RETRYABLE_FIELD_PATHS
+        )
     ]
 
 
@@ -337,7 +347,10 @@ def _format_escalation_notes(
     notes: List[str] = []
     for finding in remaining_findings:
         key = _finding_key(finding)
-        if finding.field_path is not None:
+        if (
+            finding.field_path is not None
+            and finding.field_path not in _NON_RETRYABLE_FIELD_PATHS
+        ):
             attempts = attempts_by_key.get(key, 0)
             retry_word = "retry" if attempts == 1 else "retries"
             notes.append(
@@ -345,8 +358,17 @@ def _format_escalation_notes(
                 f"{attempts} extraction {retry_word}. {finding.message}"
             )
         else:
+            reason = _NON_SINGLE_FIELD_ESCALATION_LABELS.get(
+                finding.invariant_id,
+                "not a single-field target",
+            )
+            target = (
+                f"{finding.invariant_id} ({finding.field_path})"
+                if finding.field_path is not None
+                else finding.invariant_id
+            )
             notes.append(
-                f"{finding.invariant_id}: escalated without retry (not a single-field target). "
+                f"{target}: escalated without retry ({reason}). "
                 f"{finding.message}"
             )
     return notes
