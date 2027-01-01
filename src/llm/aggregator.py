@@ -222,6 +222,8 @@ class BaselineAggregator:
         if conflicts_ext and conflicts_ext.ambiguities:
             for ca in conflicts_ext.ambiguities:
                 for s in extract_sow_references(ca.conflicting_clauses or ""):
+                    if detect_sow_reference_kind(s) == "Section":
+                        continue
                     if s not in covered_stories:
                         add_question(f"SOW work item '{s}' cited in contract ambiguity {ca.anomaly_id} is not mapped to any baseline deliverable. [CONFIRMATION REQUIRED]")
 

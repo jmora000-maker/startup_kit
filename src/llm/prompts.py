@@ -123,6 +123,8 @@ CONSTRAINTS:
 1. Extract the most critical items (maximum 20 items total across all 4 categories).
 2. Keep descriptions concise, direct, and actionable (1-2 sentences).
 3. Do NOT reference the SOW or other documents in descriptions; state the risk, assumption, issue, or dependency directly.
+4. Do NOT extract financial or commercial content — fees, billing rates, pricing, prepayment terms, discovery/fee credits, cost estimates, or not-to-exceed caps. This is PMO-level commercial information, out of scope for a delivery-execution RAID log.
+5. Do NOT extract content about the post-completion Acceptance Period process or setting up/contracting the next phase (e.g. follow-on project baseline timing, follow-on cost estimates). This is managed centrally, not by the delivery team executing the current SOW.
 
 For each item:
 - type: Must be exactly one of: 'Risk', 'Assumption', 'Issue', 'Dependency'.
@@ -141,6 +143,7 @@ CONSTRAINTS:
 - Return a concise, prioritized list of the top 10-15 actionable questions (strings).
 - Keep each question direct, simple, and self-contained (1 sentence per question).
 - CRITICAL: Do NOT phrase questions by referencing the SOW or other documents (e.g. do NOT say 'The SOW does not specify X' or 'The document is unclear about Y'). Instead, ask direct questions about the project (e.g. 'What is the target completion date for Phase 1?', 'Who is the client sign-off approver for DEL-01?').
+- CRITICAL: Do NOT ask a question whose purpose is to resolve a discrepancy or inconsistency between this SOW and any other source document (e.g. sales decks, roadmap materials) — that is a contract-interpretation matter for the PMO, not an open question for the delivery team. Only ask questions about this project's own execution (scope confirmation, logistics, stakeholder availability, data/technical clarifications) that would exist even if no other source document besides the SOW had ever been provided.
 
 DOCUMENTS CONTENT:
 {documents_text}

@@ -96,6 +96,26 @@ class RAIDRow:
 
 
 @dataclass(frozen=True)
+class QuestionRow:
+    question_id: str
+    description: str
+    contract_reference: str
+    category: str
+    workstream: str
+    linked_milestone: str
+    linked_wbs_code: str
+    linked_deliverables: str
+    owner: str
+    status: str
+    date_raised: Optional[date]
+    last_updated: Optional[date]
+    linked_decision: str
+    source: str
+    source_id: str
+    notes: str
+
+
+@dataclass(frozen=True)
 class WorkbookModel:
     project_name: str
     client_name: str
@@ -108,6 +128,7 @@ class WorkbookModel:
     schedule_rows: List[ScheduleRow] = field(default_factory=list)
     wbs_rows: List[WBSRow] = field(default_factory=list)
     raid_rows: List[RAIDRow] = field(default_factory=list)
+    question_rows: List[QuestionRow] = field(default_factory=list)
     unmapped_deliverables_count: int = 0
     has_synthetic_sow_references: bool = False
     timeline_weeks: List[date] = field(default_factory=list)

@@ -20,6 +20,7 @@ from src.generators.pmo_workbook.rows import (
     ScheduleRow,
     WBSRow,
     RAIDRow,
+    QuestionRow,
 )
 from src.generators.pmo_workbook.styles import (
     COLOR_NAVY_HEX,
@@ -136,6 +137,25 @@ RAID_COL_WIDTHS = [
     40,  # Y: Notes
 ]
 
+QUESTION_COL_WIDTHS = [
+    12,  # A: Question ID
+    55,  # B: Question
+    35,  # C: Contract Reference
+    18,  # D: Category
+    26,  # E: Workstream
+    16,  # F: Linked Milestone
+    16,  # G: Linked WBS Code
+    18,  # H: Linked Deliverables
+    22,  # I: Owner
+    13,  # J: Status
+    13,  # K: Date Raised
+    13,  # L: Last Updated
+    20,  # M: Linked Decision
+    26,  # N: Source
+    12,  # O: Source ID
+    40,  # P: Notes
+]
+
 
 def _clean_cell_str(val: Any) -> Any:
     """Strip illegal Excel control characters from string values."""
@@ -215,7 +235,7 @@ def _write_lists_sheet(wb: Workbook, model: WorkbookModel):
     types = ["Risk", "Assumption", "Issue", "Dependency"]
     categories = [
         "Delivery Risk", "Technical Dependency", "Commercial Assumption",
-        "Contract Clarification", "Client Prerequisite", "Scope Gap", "Governance", "Open Question"
+        "Client Prerequisite", "Scope Gap", "Governance",
     ]
     probabilities = ["High", "Medium", "Low"]
     impacts = ["High", "Medium", "Low"]
@@ -766,6 +786,119 @@ def _write_raid_sheet(wb: Workbook, model: WorkbookModel):
         )
 
 
+def _write_questions_sheet(wb: Workbook, model: WorkbookModel):
+    """Render Questions Log worksheet (SCH-06)."""
+    ws = wb.create_sheet(title="Questions Log")
+    ws.views.sheetView[0].showGridLines = True
+
+    _add_title_block(ws, model, "QUESTIONS LOG", has_schedule_note=False)
+
+    headers = [
+        "Question ID", "Question", "Contract Reference", "Category", "Workstream",
+        "Linked Milestone", "Linked WBS Code", "Linked Deliverables", "Owner",
+        "Status", "Date Raised", "Last Updated", "Linked Decision",
+        "Source", "Source ID", "Notes",
+    ]
+
+    for col_idx, h in enumerate(headers, start=1):
+        cell = ws.cell(row=5, column=col_idx, value=h)
+        cell.font = FONT_HEADER
+        cell.fill = FILL_NAVY
+        cell.alignment = ALIGN_HEADER
+        cell.border = BORDER_ALL_THIN
+
+    row_idx = 6
+
+    if not model.question_rows:
+        r = 6
+        ws.cell(row=r, column=1, value="Q-01")
+        ws.cell(row=r, column=2, value="No client-facing open questions identified; populate during Startup Gateway.")
+        ws.cell(row=r, column=3, value="")
+        ws.cell(row=r, column=4, value="Open Question")
+        ws.cell(row=r, column=5, value="Cross-phase")
+        ws.cell(row=r, column=6, value="")
+        ws.cell(row=r, column=7, value="")
+        ws.cell(row=r, column=8, value="")
+        ws.cell(row=r, column=9, value="Talent PM")
+        ws.cell(row=r, column=10, value="Open")
+        ws.cell(row=r, column=11, value=model.generation_date)
+        ws.cell(row=r, column=12, value=model.generation_date)
+        ws.cell(row=r, column=13, value="")
+        ws.cell(row=r, column=14, value="PM Best Practice")
+        ws.cell(row=r, column=15, value="")
+        ws.cell(row=r, column=16, value="Placeholder question item")
+        ws.cell(row=r, column=11).number_format = "YYYY-MM-DD"
+        ws.cell(row=r, column=12).number_format = "YYYY-MM-DD"
+        _apply_row_styling(ws, r, FONT_BODY, max_col=16)
+        row_idx = 7
+    else:
+        for q_row in model.question_rows:
+            r = row_idx
+            ws.cell(row=r, column=1, value=_clean_cell_str(q_row.question_id))
+            ws.cell(row=r, column=2, value=_clean_cell_str(q_row.description))
+            ws.cell(row=r, column=3, value=_clean_cell_str(q_row.contract_reference))
+            ws.cell(row=r, column=4, value=_clean_cell_str(q_row.category))
+            ws.cell(row=r, column=5, value=_clean_cell_str(q_row.workstream))
+            ws.cell(row=r, column=6, value=_clean_cell_str(q_row.linked_milestone))
+            ws.cell(row=r, column=7, value=_clean_cell_str(q_row.linked_wbs_code))
+            ws.cell(row=r, column=8, value=_clean_cell_str(q_row.linked_deliverables))
+            ws.cell(row=r, column=9, value=_clean_cell_str(q_row.owner))
+            ws.cell(row=r, column=10, value=_clean_cell_str(q_row.status))
+
+            cell_k = ws.cell(row=r, column=11, value=q_row.date_raised)
+            cell_l = ws.cell(row=r, column=12, value=q_row.last_updated)
+            cell_k.number_format = "YYYY-MM-DD"
+            cell_l.number_format = "YYYY-MM-DD"
+
+            ws.cell(row=r, column=13, value=_clean_cell_str(q_row.linked_decision))
+            ws.cell(row=r, column=14, value=_clean_cell_str(q_row.source))
+            ws.cell(row=r, column=15, value=_clean_cell_str(q_row.source_id))
+            ws.cell(row=r, column=16, value=_clean_cell_str(q_row.notes))
+
+            _apply_row_styling(ws, r, FONT_BODY, max_col=16)
+
+            if q_row.owner == "[UNASSIGNED - TO BE CONFIRMED]" or "[UNASSIGNED" in q_row.owner.upper():
+                ws.cell(row=r, column=9).fill = FILL_WARNING
+
+            for col_c in (1, 4, 6, 7, 8, 10, 11, 12, 15):
+                ws.cell(row=r, column=col_c).alignment = ALIGN_CENTER
+
+            row_idx += 1
+
+    last_row = row_idx - 1
+
+    for col_idx, w in enumerate(QUESTION_COL_WIDTHS, start=1):
+        col_letter = get_column_letter(col_idx)
+        ws.column_dimensions[col_letter].width = w
+
+    ws.freeze_panes = "C6"
+
+    if last_row >= 5:
+        ws.auto_filter.ref = f"A5:P{last_row}"
+
+    if last_row >= 6:
+        dv_ws = DataValidation(type="list", formula1="=List_Workstreams", allow_blank=True)
+        ws.add_data_validation(dv_ws)
+        dv_ws.add(f"E6:E{last_row}")
+
+        dv_ms = DataValidation(type="list", formula1="=List_Milestone_IDs", allow_blank=True)
+        ws.add_data_validation(dv_ms)
+        dv_ms.add(f"F6:F{last_row}")
+
+        dv_status = DataValidation(type="list", formula1="=List_RAID_Statuses", allow_blank=True)
+        ws.add_data_validation(dv_status)
+        dv_status.add(f"J6:J{last_row}")
+
+        ws.conditional_formatting.add(
+            f"J6:J{last_row}",
+            CellIsRule(operator="equal", formula=['"Closed"'], fill=FILL_LIGHT_BG, font=FONT_MUTED)
+        )
+        ws.conditional_formatting.add(
+            f"J6:J{last_row}",
+            CellIsRule(operator="equal", formula=['"Escalated"'], fill=FILL_LIGHT_RED, font=Font(color="9C0006", bold=True))
+        )
+
+
 def write_workbook(model: WorkbookModel, target_path: Path) -> Path:
     """Render complete WorkbookModel into target_path Excel workbook."""
     wb = Workbook()
@@ -778,6 +911,7 @@ def write_workbook(model: WorkbookModel, target_path: Path) -> Path:
     _write_schedule_sheet(wb, model)
     _write_wbs_sheet(wb, model)
     _write_raid_sheet(wb, model)
+    _write_questions_sheet(wb, model)
     _write_lists_sheet(wb, model)
 
     target_path.parent.mkdir(parents=True, exist_ok=True)

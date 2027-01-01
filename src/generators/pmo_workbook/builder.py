@@ -63,6 +63,7 @@ from src.generators.pmo_workbook.rows import (
     ScheduleRow,
     WBSRow,
     RAIDRow,
+    QuestionRow,
     WorkbookModel,
 )
 from src.generators.pmo_workbook.dependency_extraction import (
@@ -87,6 +88,21 @@ DEFAULT_RAID_TRIGGER = RiskAssumption.model_fields["trigger_or_early_warning"].d
 DEFENSIVE_FILTER_REGEX = re.compile(
     r"\b(G-?01|g01|readiness\s+gate|startup\s+readiness|readiness\s+checklist|readiness\s+score|gate\s+decision|gate\s+approval|startup\s+kit|mobiliz\w*|ACT-\d+)\b",
     re.IGNORECASE
+)
+
+# SCH-06: Deterministic internal-only aggregator questions excluded from Talent-PM-facing workbook tabs
+# (preserved in baseline.open_questions for Fact Review / internal PMO use).
+INTERNAL_ONLY_QUESTION_REGEX = re.compile(
+    r"("
+    r"\brole is unassigned\b"
+    r"|\bcited in contract ambiguity\b"
+    r"|^Deliverable\s+'.*?'\s+is missing explicit acceptance criteria\b"
+    r"|^Deliverable\s+'.*?'\s+owner is unassigned\b"
+    r"|^\[Low Confidence:"
+    r"|^Confirm committed external completion date for\b"
+    r"|^Milestone\s+\S+\s+internal buffer\b.*falls earlier than\b"
+    r")",
+    re.IGNORECASE | re.DOTALL,
 )
 
 # Week range patterns: "weeks 1–6", "weeks 1-6", "weeks 1 to 6", "week 5"
@@ -2017,10 +2033,11 @@ def build_workbook_model(
                 ))
                 prev_task_wbs = a_wbs
 
-    # 6. Build RAID Log (v3 A4, A7, A8, A11, v4 A16, A17, A18, A19, v5 A23, A25)
+    # 6. Build RAID Log (v3 A4, A7, A8, A11, v4 A16, A17, A18, A19, v5 A23, A25; SCH-06)
     raid_rows: List[RAIDRow] = []
-    all_raw_raid: List[Union[RiskAssumption, DependencyAssumptionItem, ContractAmbiguityItem]] = (
-        list(filtered_raid_items) + list(filtered_deps) + list(filtered_ambiguities)
+    question_rows: List[QuestionRow] = []
+    all_raw_raid: List[Union[RiskAssumption, DependencyAssumptionItem]] = (
+        list(filtered_raid_items) + list(filtered_deps)
     )
 
     default_fill_ms = detect_default_filled_milestone(all_raw_raid)
@@ -2259,119 +2276,36 @@ def build_workbook_model(
             notes=all_r_notes,
         ))
 
-    # Group 3: Contract Clarifications (v3 A7, v4 A16)
-    for amb_item in filtered_ambiguities:
-        raid_counter += 1
-        raid_id = f"RAID-{raid_counter:02d}"
-        item_type = "Issue"
-        category = "Contract Clarification"
-        
-        # Parse conflicting_clauses with extract_contract_reference
-        conf_clauses = amb_item.conflicting_clauses or ""
-        raw_for_ref = conf_clauses
-        if getattr(amb_item, "source_reference", None):
-            sr = amb_item.source_reference
-            doc_name = getattr(sr, "document_name", "") or ""
-            clause_slide = getattr(sr, "clause_or_slide", "") or ""
-            if doc_name and not (DOC_FILE_REGEX.search(conf_clauses) or EXHIBIT_REGEX.search(conf_clauses) or CITATION_FMT1_REGEX.match(conf_clauses)):
-                if clause_slide:
-                    raw_for_ref = f"{doc_name}, {clause_slide}: {conf_clauses}"
-                else:
-                    raw_for_ref = f"{doc_name}: {conf_clauses}"
+    # SCH-06: Group 3 (Contract Clarifications / baseline.contract_ambiguities) is intentionally
+    # excluded from Talent-PM-facing workbook tabs (RAID Log & Questions Log). The underlying
+    # baseline.contract_ambiguities field and ContractConflictsExtraction remain intact for
+    # internal PMO / Readiness Checklist use.
 
-        contract_ref, ref_note = extract_contract_reference(raw_for_ref)
-        clean_clause_text = strip_citation_from_clause(conf_clauses, amb_item.category, contract_ref)
-
-        desc_text = f"{amb_item.category}: {clean_clause_text}" if amb_item.category else clean_clause_text
-
-        desc = clean_contract_text(desc_text)
-        src_val = "Baseline - Contract Clarifications"
-        src_id = amb_item.anomaly_id or getattr(amb_item, "id", "") or ""
-        owner_val, owner_n = normalize_owner_v2(getattr(amb_item, "owner", "") or "Talent PM")
-        prob, imp, sev_val = "", "", ""
-        trig = ""
-        mitig = clean_contract_text(amb_item.recommended_clarification or "")
-        due_d = None
-        status_val = "Open"
-        raw_decision_val = ""
-        decision_val = link_decisions_for_row(desc, contract_ref, raw_decision_val)
-        dep_val = ""
-
-        ws_label, linked_ms_str, linked_wbs_str, link_note = link_raid_item_v2(
-            amb_item, sorted_milestones, deliv_mapping, parsed_phases, ms_wbs_code_map,
-            default_fill_ms, default_fill_deliv,
-            checkpoints=filtered_checkpoints,
-        )
-
-        linked_deliv_str, linked_ms_str, linked_wbs_str, ws_label = link_deliverables_and_stories(
-            f"{desc} {contract_ref} {conf_clauses} {getattr(amb_item, 'recommended_clarification', '') or ''}",
-            linked_ms_str, linked_wbs_str, ws_label, raid_id
-        )
-
-        all_r_notes = deduplicate_notes([link_note, ref_note, owner_n])
-
-        if linked_ms_str:
-            for ms_id_part in [p.strip() for p in linked_ms_str.split(",")]:
-                if ms_id_part in raid_links_by_ms:
-                    raid_links_by_ms[ms_id_part].append(raid_id)
-
-        raid_rows.append(RAIDRow(
-            raid_id=raid_id,
-            type=item_type,
-            description=desc,
-            contract_reference=contract_ref,
-            category=category,
-            workstream=ws_label,
-            linked_milestone=linked_ms_str,
-            linked_wbs_code=linked_wbs_str,
-            linked_deliverables=linked_deliv_str,
-            owner=owner_val,
-            probability=prob,
-            impact=imp,
-            severity=sev_val,
-            trigger_or_early_warning=trig,
-            mitigation_or_response=mitig,
-            due_date=due_d,
-            status=status_val,
-            date_raised=today,
-            last_updated=today,
-            linked_decision=decision_val,
-            linked_dependency_or_assumption=dep_val,
-            source=src_val,
-            source_id=src_id,
-            notes=all_r_notes,
-        ))
-
-    # Group 4: Open Questions (v3 A8, v4 A16, TXT-01)
+    # Group 4: Open Questions -> dedicated "Questions Log" tab (SCH-06)
     valid_open_questions: List[Tuple[int, str]] = []
     for q_idx, q_text in enumerate(baseline.open_questions or [], 1):
         if not q_text or not q_text.strip():
             continue
         clean_q = clean_contract_text(q_text)
-        if is_defensive_excluded(clean_q) or re.search(r"\brole is unassigned\b", clean_q, re.IGNORECASE):
+        if is_defensive_excluded(clean_q) or INTERNAL_ONLY_QUESTION_REGEX.search(clean_q):
             continue
         valid_open_questions.append((q_idx, clean_q))
 
+    question_counter = 0
     for orig_q_idx, q_str in valid_open_questions:
-        raid_counter += 1
-        raid_id = f"RAID-{raid_counter:02d}"
-        item_type = "Issue"
+        question_counter += 1
+        question_id = f"Q-{question_counter:02d}"
         category = "Open Question"
         desc = q_str
         src_val = "Baseline - Open Questions"
         src_id = f"Q-{orig_q_idx:02d}"
         owner_val, owner_n = normalize_owner_v2("Talent PM")
-        prob, imp, sev_val = "", "", ""
-        trig = ""
-        mitig = ""
-        due_d = None
         status_val = "Open"
-        
+
         contract_ref, _ = extract_contract_reference(q_str)
 
         raw_decision_val = ""
         decision_val = link_decisions_for_row(desc, contract_ref, raw_decision_val)
-        dep_val = ""
 
         # Dummy item for linking
         dummy_q_item = RiskAssumption(
@@ -2391,19 +2325,13 @@ def build_workbook_model(
 
         linked_deliv_str, linked_ms_str, linked_wbs_str, ws_label = link_deliverables_and_stories(
             f"{desc} {contract_ref}",
-            linked_ms_str, linked_wbs_str, ws_label, raid_id
+            linked_ms_str, linked_wbs_str, ws_label, question_id
         )
 
-        all_r_notes = deduplicate_notes([link_note, owner_n])
+        all_q_notes = deduplicate_notes([link_note, owner_n])
 
-        if linked_ms_str:
-            for ms_id_part in [p.strip() for p in linked_ms_str.split(",")]:
-                if ms_id_part in raid_links_by_ms:
-                    raid_links_by_ms[ms_id_part].append(raid_id)
-
-        raid_rows.append(RAIDRow(
-            raid_id=raid_id,
-            type=item_type,
+        question_rows.append(QuestionRow(
+            question_id=question_id,
             description=desc,
             contract_reference=contract_ref,
             category=category,
@@ -2412,20 +2340,13 @@ def build_workbook_model(
             linked_wbs_code=linked_wbs_str,
             linked_deliverables=linked_deliv_str,
             owner=owner_val,
-            probability=prob,
-            impact=imp,
-            severity=sev_val,
-            trigger_or_early_warning=trig,
-            mitigation_or_response=mitig,
-            due_date=due_d,
             status=status_val,
             date_raised=today,
             last_updated=today,
             linked_decision=decision_val,
-            linked_dependency_or_assumption=dep_val,
             source=src_val,
             source_id=src_id,
-            notes=all_r_notes,
+            notes=all_q_notes,
         ))
 
     # Update ScheduleRow linked_raid_ids
@@ -2553,10 +2474,12 @@ def build_workbook_model(
     wb_raid_src_ids = {r.source_id for r in raid_rows if r.source_id}
     base_raid_ids = {getattr(r, "id", "") or getattr(r, "item_id", "") for r in filtered_raid_items if getattr(r, "id", "") or getattr(r, "item_id", "")}
     base_dep_ids = {dep.id for dep in filtered_deps if dep.id}
-    base_amb_ids = {amb.anomaly_id for amb in filtered_ambiguities if amb.anomaly_id}
-    base_q_ids = {f"Q-{q_idx:02d}" for q_idx, _ in valid_open_questions}
-    all_base_raid_ids = base_raid_ids | base_dep_ids | base_amb_ids | base_q_ids
+    all_base_raid_ids = base_raid_ids | base_dep_ids
     missing_raid = sorted(all_base_raid_ids - wb_raid_src_ids, key=natural_sort_key)
+
+    wb_q_src_ids = {q.source_id for q in question_rows if q.source_id}
+    base_q_ids = {f"Q-{q_idx:02d}" for q_idx, _ in valid_open_questions}
+    missing_questions = sorted(base_q_ids - wb_q_src_ids, key=natural_sort_key)
 
     base_story_ids: Set[str] = set()
     for d in filtered_deliverables:
@@ -2627,6 +2550,10 @@ def build_workbook_model(
         msg = f"Traceability check: Missing RAID items in workbook: {missing_raid}"
         logger.warning(msg)
         _add_traceability_finding(msg)
+    if missing_questions:
+        msg = f"Traceability check: Missing Open Questions in workbook: {missing_questions}"
+        logger.warning(msg)
+        _add_traceability_finding(msg)
     if missing_stories:
         msg = f"Traceability check: Unmatched SOW References in workbook: {missing_stories}"
         logger.warning(msg)
@@ -2656,6 +2583,11 @@ def build_workbook_model(
             "in_baseline": len(all_base_raid_ids),
             "in_workbook": len(raid_rows),
             "missing_ids": missing_raid,
+        },
+        "Open questions": {
+            "in_baseline": len(base_q_ids),
+            "in_workbook": len(question_rows),
+            "missing_ids": missing_questions,
         },
         "SOW References": {
             "in_baseline": len(base_story_ids),
@@ -2688,6 +2620,7 @@ def build_workbook_model(
         schedule_rows=updated_schedule_rows,
         wbs_rows=updated_wbs_rows,
         raid_rows=raid_rows,
+        question_rows=question_rows,
         unmapped_deliverables_count=unmapped_count,
         has_synthetic_sow_references=has_synthetic,
         timeline_weeks=timeline_weeks,

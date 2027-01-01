@@ -7,7 +7,9 @@ from src.generators.pmo_workbook.builder import build_workbook_model
 def test_v3_open_questions_in_raid(arc_baseline):
     model = build_workbook_model(arc_baseline, start_date=date(2026, 10, 5))
 
-    q_rows = [r for r in model.raid_rows if r.category == "Open Question"]
+    # SCH-06: Open questions route to Questions Log (question_rows), not RAID Log (raid_rows)
+    assert [r for r in model.raid_rows if r.category == "Open Question"] == []
+    q_rows = list(model.question_rows)
     # 21 in baseline, 3 unassigned-role questions dropped -> exactly 18 rows
     assert len(q_rows) == 18
 
@@ -17,7 +19,6 @@ def test_v3_open_questions_in_raid(arc_baseline):
     assert actual_ids == expected_ids
 
     for r in q_rows:
-        assert r.type == "Issue"
         assert r.category == "Open Question"
         assert r.owner == "Talent PM"
         assert r.status == "Open"
