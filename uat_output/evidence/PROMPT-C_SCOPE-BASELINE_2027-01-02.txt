@@ -1,0 +1,98 @@
+........................................................................ [  4%]
+...........F.FF..................F...................................... [  9%]
+.............F..F..............................................F........ [ 14%]
+........................................................................ [ 19%]
+............F........................................................... [ 23%]
+.............................................F.......................FFF [ 28%]
+F......FF.F..............................EEEEEEEEEEEEEEEE..........EEEE. [ 33%]
+........................................................................ [ 38%]
+.................F...................................................... [ 43%]
+..............F.....................F.........FF...................FFF.. [ 47%]
+..........................FFFFFF........................................ [ 52%]
+........................................................................ [ 57%]
+........................................................................ [ 62%]
+....................................................F......F............ [ 66%]
+.........F....F..F.FF..F.FFFFF.F.FF..FF.FF.............................. [ 71%]
+...................F.................................................F.F [ 76%]
+...........F....F....FFFF..........FFFF................................. [ 81%]
+........................................................................ [ 86%]
+........................................................................ [ 90%]
+.................FFFFFF......F.......................................... [ 95%]
+............F.....F.F.........F....................F.............        [100%]
+=========================== short test summary info ===========================
+FAILED tests/test_bug_01_02_fixes.py::test_bug_01_inverted_first_milestone_preserves_phase_order
+FAILED tests/test_bug_01_02_fixes.py::test_bug_01_two_simultaneously_inverted_milestones_sort_by_external_date
+FAILED tests/test_bug_01_02_fixes.py::test_bug_02_generate_approved_run_in_app_test_makes_zero_live_llm_calls
+FAILED tests/test_citation_parser.py::test_arc_run4_all_ambiguities_cited - a...
+FAILED tests/test_contract_reference.py::test_v3_contract_ambiguity_rows_in_raid
+FAILED tests/test_contract_reference_fallback.py::test_contract_reference_ambiguities_in_model
+FAILED tests/test_decision_links.py::test_decision_links_in_raid_rows - asser...
+FAILED tests/test_deck_structure.py::test_slide_7_lists_real_kit_headings_and_workbook_sheets
+FAILED tests/test_defensive_baseline_drop_logging.py::test_defensive_filter_drops_contract_ambiguity_and_logs_warning
+FAILED tests/test_docx_reingestion.py::test_orchestrator_run_reingest - Value...
+FAILED tests/test_docx_reingestion.py::test_cli_execution_mode_and_reingest_flag
+FAILED tests/test_docx_reingestion.py::test_cli_interactive_execution_mode_prompt
+FAILED tests/test_docx_reingestion.py::test_cli_interactive_execution_mode_option_2_empty_retry
+FAILED tests/test_docx_reingestion.py::test_docx_reingestion_with_ambiguities_and_questions_idempotence
+FAILED tests/test_docx_reingestion.py::test_docx_reingestion_unassigned_roles_and_incomplete_staffing_idempotence
+FAILED tests/test_docx_reingestion.py::test_docx_reingestion_clears_actions_and_does_not_rewrite_badges
+FAILED tests/test_htl_110.py::test_htl_110_slide20_stage_cards_uniform_font_and_top_anchoring
+FAILED tests/test_htl_62.py::test_deck_invariants_pass_cleanly_on_standard_fixtures[mock_sow]
+FAILED tests/test_htl_72.py::test_htl_72_slide16_tier2_fallback_and_dynamic_trace
+FAILED tests/test_htl_74.py::test_htl_74_lean_5_step_sow_zero_empty_card_fallback
+FAILED tests/test_htl_74.py::test_htl_74_dispute_heavy_contract_escalation_classification
+FAILED tests/test_htl_86.py::test_fact_review_locked_state_hides_trace_json_downloads
+FAILED tests/test_htl_86.py::test_fact_review_unlocked_state_renders_trace_json_downloads
+FAILED tests/test_htl_86.py::test_fact_review_wrong_passphrase_shows_error_and_remains_locked
+FAILED tests/test_invariants.py::test_invariants_on_fixtures[arc_genomics] - ...
+FAILED tests/test_invariants.py::test_invariants_on_fixtures[arc_overextracted]
+FAILED tests/test_invariants.py::test_invariants_on_fixtures[arc_application_implementation]
+FAILED tests/test_invariants.py::test_invariants_on_fixtures[mock_sow] - Valu...
+FAILED tests/test_invariants.py::test_invariants_on_fixtures[no_story_ids] - ...
+FAILED tests/test_invariants.py::test_invariants_on_fixtures[numbered_deliverables]
+FAILED tests/test_orchestrator.py::test_on_progress_fires_expected_stage_sequence_for_run_reingest
+FAILED tests/test_orchestrator_export.py::test_orchestrator_run_with_slides
+FAILED tests/test_out_14.py::test_slide1_placeholder_replacement - ValueError...
+FAILED tests/test_out_14.py::test_slide6_dynamic_layout_n4 - ValueError: Inve...
+FAILED tests/test_out_14.py::test_slide12_commercial_risk_exclusion_and_ranking
+FAILED tests/test_out_14.py::test_slide15_next_steps_dynamic_selection_and_tbd_due
+FAILED tests/test_out_14.py::test_trace_manifest_generation_and_boilerplate_preservation
+FAILED tests/test_out_14.py::test_end_to_end_freshly_generated_client_kickoff_deck
+FAILED tests/test_out_14.py::test_htl_48_real_failing_baseline_slide5_fit - V...
+FAILED tests/test_out_14.py::test_htl_48_real_failing_baseline_slide6_fit - V...
+FAILED tests/test_out_14.py::test_htl_48_real_failing_baseline_slide12_fit - ...
+FAILED tests/test_out_14.py::test_htl_48_real_failing_baseline_slide15_fit - ...
+FAILED tests/test_out_14.py::test_htl_48_end_to_end_real_failing_deck_generation
+FAILED tests/test_out_14.py::test_htl_49_slide1_short_names_fit - ValueError:...
+FAILED tests/test_out_14.py::test_htl_49_cross_artifact_consistency_failing_sow_baseline
+FAILED tests/test_out_14.py::test_htl_49_slide6_column_font_uniformity - Valu...
+FAILED tests/test_out_14.py::test_htl_50_slide6_deliverables_overflow_explicit_ids
+FAILED tests/test_out_14.py::test_htl_50_financial_data_scrubbing_across_all_fields
+FAILED tests/test_out_14.py::test_htl_50_slide6_all_commercial_deliverables_zero_fabrication_placeholder
+FAILED tests/test_out_14.py::test_htl_52_four_findings_verification - ValueEr...
+FAILED tests/test_phase2.py::test_downstream_pmo_toolkit_export_payloads - Va...
+FAILED tests/test_raid_03.py::test_raid_03_no_story_ids_and_numbered_deliverables_rows
+FAILED tests/test_raid_03.py::test_raid_03_arc_genomics_citations - Assertion...
+FAILED tests/test_raid_kit_consistency.py::test_workbook_model_carries_kit_raid_fields[mock_sow]
+FAILED tests/test_raid_kit_consistency.py::test_written_workbook_passes_inv30_on_all_fixtures[mock_sow]
+FAILED tests/test_raid_links.py::test_arc_raid_linking - AssertionError: asse...
+FAILED tests/test_raid_links.py::test_raid_linking_shared_section_and_multi_deliverable_reference
+FAILED tests/test_raid_links_v3.py::test_v3_default_fill_detection_and_raid_links
+FAILED tests/test_raid_milestones_from_deliverables.py::test_raid_21_multiphase_linking
+FAILED tests/test_regression_fixtures.py::test_arc_run1_matches_v3_appendix_b
+FAILED tests/test_regression_fixtures.py::test_arc_run2_matches_v4_appendix_b
+FAILED tests/test_regression_fixtures.py::test_arc_run3_matches_v5_appendix
+FAILED tests/test_regression_fixtures.py::test_arc_run4_matches_v6_appendix
+FAILED tests/test_snapshots.py::test_artifact_snapshots[arc_genomics] - Asser...
+FAILED tests/test_snapshots.py::test_artifact_snapshots[arc_overextracted] - ...
+FAILED tests/test_snapshots.py::test_artifact_snapshots[arc_application_implementation]
+FAILED tests/test_snapshots.py::test_artifact_snapshots[mock_sow] - ValueErro...
+FAILED tests/test_snapshots.py::test_artifact_snapshots[no_story_ids] - Asser...
+FAILED tests/test_snapshots.py::test_artifact_snapshots[numbered_deliverables]
+FAILED tests/test_story_links.py::test_story_links_with_sow_references - Asse...
+FAILED tests/test_streamlit_app.py::test_generate_tab_review_toggle_unchecked_generates_straight_through
+FAILED tests/test_streamlit_app.py::test_fact_review_approved_run_shows_generate_button_and_renders_downloads
+FAILED tests/test_streamlit_app.py::test_htl33_fact_review_run_selection_persists_and_downloads_survive
+FAILED tests/test_streamlit_app.py::test_fact_review_download_button_partial_failure_renders_available_and_warns_missing
+FAILED tests/test_traceability_self_check.py::test_v3_traceability_self_check_clean
+75 failed, 1410 passed, 20 errors in 350.73s (0:05:50)
