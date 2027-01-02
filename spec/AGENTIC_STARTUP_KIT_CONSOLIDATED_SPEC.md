@@ -16,6 +16,7 @@ Four rules, carried over directly from the real generator’s own consolidated s
 6. **New code gets new unit tests, not just a passing full-suite run.** Passing the existing oracle/regression suite confirms nothing broke; it doesn’t confirm the new behavior is actually tested. Every implementation prompt for new code (a new function, a new field, a new module) must include a requirement to write unit tests covering that new code’s own behavior — not only run the existing suite and report green. `RES-05`/`RES-06` did this correctly (5 and 8 new tests respectively, cited by name); hold every future requirement to the same bar.
 7. **Re-ground in this spec before answering a factual claim about current system state — don’t rely on conversational memory.** Added 2026-12-30 after two real misses in the same session: a fully-Done Cloud SQL effort (BRG-01) fell out of active attention during a long BAS-09→BAS-12 thread and had to be rediscovered by searching the spec when challenged; separately, a months-old assumption that the Resolver always runs turned out to be wrong (RES-08) and was only caught by a documentation audit. The Open Items Index immediately below exists specifically so “what’s actually outstanding right now” can be answered by reading one compact table, not by reconstructing it from memory of the conversation so far.
 8. **Write every status/closure entry so it is unambiguous to a reader with zero history of this project — because that is literally what reads it back.** Added 2027-01-02 after a real incident: a “Done — closed on live re-verification” paragraph for BAS-14/DLV-01 was written into the wrong cell of its tracking table, citing a workbook, a .docx, and Cloud Run logs as evidence. A direct repo check found none of those artifacts anywhere in the repository, and the row’s own Status/Test cells had separately, correctly, continued to read Pending the whole time — a contradiction that sat undetected in the same row. No conversational memory of whether that verification genuinely happened once could resolve it, because nothing about it was checkable from the doc alone. Going forward: (1) a closure claim must carry its own evidence inline — exact file:line, a real commit hash, or a quoted log line — in the same paragraph as the claim, not a reference to a conversation or an earlier session; (2) a claim and its backing evidence must live in the same place a fresh reader would naturally look (the item’s own Status/Test cell), never in an adjacent or unrelated cell; (3) when in doubt about whether an entry is self-contained, read it cold, as an agent with no history of this project would, before accepting it as Done.
+9. **Junie never writes Status/Done into this spec, and no prompt sent to Junie asks it to.** Added 2027-01-02 after a prompt was sent asking Junie to flip two items’ Status fields itself once it confirmed them — caught before the report came back, but it would have deleted the one safeguard (the assistant’s independent review of real evidence) that this whole spec’s discipline depends on, the same safeguard the BAS-14 incident showed was necessary. Going forward: Junie reports evidence only (file:line, test output, log output). Only the assistant reviews that evidence and, if it holds up, writes the status change into the spec. A prompt to Junie that asks it to mark anything Done, Pending, or any other status directly is wrong and must be corrected before sending.
 
 **Append-only appendix.** As the build happens, real incidents (a bug, a failed test run, a design decision reversed) get logged chronologically in the Appendix section, each entry tied to the requirement ID(s) it affects and the date. Entries are never edited after the fact — a correction is a new entry that references the old one by date, the same discipline the real spec’s `QA-11` applies to itself.
 
@@ -26,6 +27,29 @@ Four rules, carried over directly from the real generator’s own consolidated s
 Every non-`Done` item across every prefix, in one place, kept current whenever this spec is edited. For the full requirement/evidence trail behind any row, find that ID in its own agent-spec section below — this index is a pointer, not a replacement for the detailed row.
 
 *As of rev 153 (2026-12-30).*
+
+*Status At a Glance (started 2027-01-02, replaces the deprecated index above). Rule: update this table in the SAME edit as any closure/status-change paragraph below — never as a separate reconciliation pass. If you change an item’s status anywhere in this doc and don’t update its row here in the same edit, you have done it wrong. Seeded with items discussed as of 2027-01-02; grow it as items move, do not attempt to backfill the full historical backlog in one pass.*
+
+| ID | Status |
+| --- | --- |
+| MDL-01 | Done (2027-01-01) |
+| BAS-14 / DLV-01 | Done (2027-01-02) |
+| SCH-07, SCH-09, SCH-10 | Done (2027-01-01) |
+| DCK-01, DCK-03, DCK-04 | Done (2027-01-01) |
+| BUG-03, BUG-04 | Done |
+| UX-01, UX-02, RES-13 (original scope), SCH-07’s mirror-image fix | Done |
+| ARCH-03 Phase 1 (Resolver → LangGraph) | Done (2027-01-01) |
+| ARCH-03 Phase 2+ / ARCH-04–10 | Not scoped/scheduled |
+| HIL-01 | Blocked on ARCH-03 later phases |
+| RES-13’s two low-risk cleanups | Pending — sent to Junie, awaiting verification |
+| SCH-07 test opt-out decision | Pending — sent to Junie 2027-01-02 |
+| DCK-02 scope | Pending — sent to Junie 2027-01-02 |
+| DCK-05, DCK-06 | Not started, low priority |
+| BAS-09, BAS-11 | Pending — Junie asked to report evidence 2027-01-02, assistant review required before any status change |
+| Resolver eligibility-path widening | Deferred by user decision |
+| WSR-01/02/03, GOV-01–14, ADS-01/02, INF-05 | Not started / deferred |
+
+**DEPRECATED (2027-01-02): this entire Open Items Index (all three tables below) is a stale, never-reconciled snapshot — it still lists BUG-03 and BUG-04 as open, and Schedule/Deck agent rows as full builds “not started,” when in fact SCH-07/SCH-09/SCH-10, DCK-01/DCK-03/DCK-04, BUG-03, and BUG-04 are all closed with real evidence elsewhere in this spec. It was never updated as items closed and has now caused a real incident: an agent answering “what’s open” from this table alone gave the user wrong information, twice, in the same conversation. Root cause: maintaining status in two places (this index and each item’s own table row/section) guarantees drift. Fix: this index is retired as a source of truth. Do not read it to answer any status/what’s-open question. The only authoritative status for any item is its own entry further down in this doc (search by ID). Do not revive or reconcile this table — if a new “what’s open” summary is wanted, build it fresh from a live search of the real entries at the time it’s needed, never as a standing table that can go stale again.**
 
 ### Pending (actively being worked)
 
