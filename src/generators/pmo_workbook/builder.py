@@ -15,7 +15,7 @@ from src.config import (
     normalize_sow_reference,
     is_tool_reserved_id,
 )
-from src.generators.formatting import ACTION_TAG_REGEX
+from src.generators.formatting import ACTION_TAG_REGEX, COMMERCIAL_EXCLUSION_REGEX
 from src.core.interfaces import ILLMClient
 from src.core.models import (
     AWARD_DATE_SOURCE_STATED,
@@ -75,6 +75,7 @@ from src.generators.pmo_workbook.task_planning import (
     RiskLevel,
     TaskPlanEscalation,
     TaskPlanningError,
+    build_staffed_roster,
     plan_deliverable_tasks,
     rollup_milestone_risk,
 )
@@ -417,6 +418,35 @@ def deduplicate_notes(notes: Sequence[Optional[str]]) -> str:
                 seen.add(clean_n)
                 result.append(clean_n)
     return "; ".join(result)
+
+
+_QUESTION_GOVERNANCE_OWNER_REGEX = re.compile(
+    r"\b("
+    r"sign[-\s]?off|sign\s+the|backup\s+approver|approver|approval|"
+    r"governance|escalat\w*|charter|change\s+control|sow|statement\s+of\s+work|"
+    r"acceptance(?:\s+criteri\w*)?|milestone|readout|status\s+report|cadence|"
+    r"risk|raid|dependency|assumption|compliance|legal|audit|security|nda|policy|kickoff"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_QUESTION_TALENT_OWNER_REGEX = re.compile(
+    r"\b("
+    r"talent|staffing|staff|backfill|replacement|recruit\w*|hire|hiring|candidate|"
+    r"onboarding|resource\s+allocation|hours\s+allocation|team\s+member"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def route_question_owner(question_text: str) -> str:
+    """Route an Open Question's owner based on subject matter instead of hardcoding 'Talent PM'."""
+    text = (question_text or "").strip()
+    if _QUESTION_GOVERNANCE_OWNER_REGEX.search(text):
+        return "PMO Lead"
+    if _QUESTION_TALENT_OWNER_REGEX.search(text):
+        return "Talent PM"
+    return "Delivery Manager"
 
 
 def normalize_owner_v2(owner: Optional[str]) -> Tuple[str, Optional[str]]:
@@ -1562,6 +1592,7 @@ def build_workbook_model(
                     for s_id in d_story_ids:
                         s_title = story_catalogue_titles.get(s_id, "")
                         ctx_items.append(f"{s_id}: {s_title}" if s_title else s_id)
+                    staffed_roles, staffed_roster_block = build_staffed_roster(charter)
                     try:
                         plan_result = plan_deliverable_tasks(
                             deliverable=d,
@@ -1571,6 +1602,8 @@ def build_workbook_model(
                             llm_client=llm_client,
                             acceptance_mode=acceptance_mode,
                             context_items=ctx_items,
+                            allowed_owner_roles=staffed_roles,
+                            staffed_roster_block=staffed_roster_block,
                         )
                         planned_results[d.id] = plan_result
                         deliverable_risk_flags[d.id] = plan_result.check.risk_flag
@@ -2294,7 +2327,11 @@ def build_workbook_model(
         if not q_text or not q_text.strip():
             continue
         clean_q = clean_contract_text(q_text)
-        if is_defensive_excluded(clean_q) or INTERNAL_ONLY_QUESTION_REGEX.search(clean_q):
+        if (
+            is_defensive_excluded(clean_q)
+            or INTERNAL_ONLY_QUESTION_REGEX.search(clean_q)
+            or COMMERCIAL_EXCLUSION_REGEX.search(clean_q)
+        ):
             continue
         valid_open_questions.append((q_idx, clean_q))
 
@@ -2306,7 +2343,7 @@ def build_workbook_model(
         desc = q_str
         src_val = "Baseline - Open Questions"
         src_id = f"Q-{orig_q_idx:02d}"
-        owner_val, owner_n = normalize_owner_v2("Talent PM")
+        owner_val, owner_n = normalize_owner_v2(route_question_owner(q_str))
         status_val = "Open"
 
         contract_ref, _ = extract_contract_reference(q_str)

@@ -261,10 +261,16 @@ def test_client_deck_slide15_due_source_tagging_and_extracted_preference():
 
     s15 = build_slide15_model(baseline)
     extracted_items = [it for it in s15.next_steps if it.due_source == "extracted"]
-    synthetic_items = [it for it in s15.next_steps if it.due_source == "synthetic_default"]
+    tbd_items = [it for it in s15.next_steps if it.due_source == "tbd"]
     assert any(it.due == "2027-02-20" for it in extracted_items)
     assert any("AWS account credentials" in it.action and it.due == "2027-02-20" for it in extracted_items)
-    assert any("Confirm stakeholder sign-off list" in it.action for it in synthetic_items)
+    assert any("Confirm stakeholder sign-off list" in it.action and it.due == "TBD" for it in tbd_items)
+    assert all("sprint" not in it.due.lower() for it in s15.next_steps)
+
+    # Programmatic engagements still allow synthetic_default sprint-cadence fallback when unstated
+    prog_s15 = build_slide15_model(baseline.model_copy(update={"contract_type": "Programmatic"}))
+    prog_synthetic = [it for it in prog_s15.next_steps if it.due_source == "synthetic_default"]
+    assert any("Confirm stakeholder sign-off list" in it.action for it in prog_synthetic)
 
     # Empty candidates -> explicit TBD fallback with due_source='tbd'
     empty_baseline = baseline.model_copy(

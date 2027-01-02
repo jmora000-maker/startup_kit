@@ -6,6 +6,7 @@ from typing import List, Optional, Sequence, Tuple
 import docx
 
 from src.core.models import StartupKitBaseline
+from src.generators.formatting import COMMERCIAL_EXCLUSION_REGEX
 from src.generators.scope_baseline.models import (
     ScopeBaselineDocument,
     ScopeBaselineCritiqueFinding,
@@ -19,7 +20,6 @@ REQUIRED_TABLE1_DIMENSIONS = [
     "Authorized Deliverables & Work Streams",
     "Delivery Model & Service Boundaries",
     "Operating Assumptions & Dependencies",
-    "Commercial Controls & Governance",
 ]
 
 REQUIRED_CLASSIFICATIONS = {"Clarification", "Reprioritization", "Expansion", "Dependency Impact"}
@@ -62,9 +62,8 @@ PLACEHOLDER_PATTERNS = [
 REQUIRED_DOCX_HEADINGS = [
     "1. Scope Baseline Summary",
     "2. Change Decision Matrix",
-    "3. Decision Rules & Commercial Controls",
-    "4. Scope Classification Guide",
-    "5. Practical Example Decisions",
+    "3. Scope Classification Guide",
+    "4. Practical Example Decisions",
 ]
 
 # Shared sentinel emitted by builder._format_context_summary when a grounding field is empty.
@@ -475,6 +474,8 @@ def _check_table1_fact_grounding(
             for cob in sow_int.customer_obligations:
                 clean = str(cob).strip()
                 if not clean or clean.startswith("[CONFIRMATION"):
+                    continue
+                if COMMERCIAL_EXCLUSION_REGEX.search(clean):
                     continue
                 if clean.lower() not in r5_text:
                     findings.append(
@@ -887,14 +888,14 @@ def critique_deterministic_tables(
     variant = doc.contract_variant
 
     # 1. Table 1 structural checks (non-retryable)
-    if len(doc.table1_summary) != 6:
+    if len(doc.table1_summary) != 5:
         findings.append(
             ScopeBaselineCritiqueFinding(
                 check_id="BAS-02",
                 target="table1",
                 retryable=False,
                 field_path="table1_summary",
-                message=f"Table 1 must have 6 rows, found {len(doc.table1_summary)}.",
+                message=f"Table 1 must have 5 rows, found {len(doc.table1_summary)}.",
             )
         )
     t1_dims = [r.dimension for r in doc.table1_summary]
@@ -995,76 +996,18 @@ def critique_deterministic_tables(
             )
         )
 
-    # 3. Table 3 structural + HTL-114 + variant-aware commercial checks (non-retryable)
-    # NOTE: Skip control_dimension label ("Effort Burn & NTE Ceilings" is a fixed required
-    # header across all variants) and skip BANNED_FIXED_BID_TERMS on Programmatic Table 3
-    # where "not-to-exceed operational ceiling" is legitimate (templates.py:414).
-    if len(doc.table3_decision_rules) != 5:
-        findings.append(
-            ScopeBaselineCritiqueFinding(
-                check_id="BAS-02",
-                target="table3",
-                retryable=False,
-                field_path="table3_decision_rules",
-                message=f"Table 3 must have 5 rows, found {len(doc.table3_decision_rules)}.",
-            )
-        )
-    t3_dims = [r.control_dimension for r in doc.table3_decision_rules]
-    for req_dim in REQUIRED_TABLE3_DIMENSIONS:
-        if req_dim not in t3_dims:
+    # 3. Table 3 removed from talent-facing output (Prompt C / Bug 7) — validate only if explicitly populated.
+    if doc.table3_decision_rules:
+        if len(doc.table3_decision_rules) != 5:
             findings.append(
                 ScopeBaselineCritiqueFinding(
                     check_id="BAS-02",
                     target="table3",
                     retryable=False,
                     field_path="table3_decision_rules",
-                    message=f"Table 3 missing required dimension '{req_dim}'.",
+                    message=f"Table 3 must have 5 rows, found {len(doc.table3_decision_rules)}.",
                 )
             )
-    for idx, r in enumerate(doc.table3_decision_rules):
-        for field_name, val in (
-            ("control_dimension", r.control_dimension),
-            ("governing_rule", r.governing_rule),
-            ("boundary_violation_trigger", r.boundary_violation_trigger),
-            ("commercial_control_route", r.commercial_control_route),
-        ):
-            findings.extend(
-                _check_non_empty_and_placeholders(
-                    val,
-                    label=f"Table 3 row '{r.control_dimension}' {field_name}",
-                    target="table3",
-                    retryable=False,
-                    field_path=f"table3_decision_rules[{idx}].{field_name}",
-                )
-            )
-        body_text = f"{r.governing_rule} {r.boundary_violation_trigger} {r.commercial_control_route}"
-        findings.extend(
-            _check_commercial_terms(
-                body_text,
-                variant,
-                label=f"Table 3 row '{r.control_dimension}'",
-                target="table3",
-                retryable=False,
-                field_path=f"table3_decision_rules[{idx}]",
-            )
-        )
-        if r.control_dimension in ("Domain & Application Scope", "Core Dependency Health"):
-            route_lower = r.commercial_control_route.lower()
-            expected_lead = "product manager" if variant == "Programmatic" else "talent pm"
-            expected_lead_label = "Product Manager" if variant == "Programmatic" else "Talent PM"
-            if expected_lead not in route_lower or "delivery manager" not in route_lower or "pmo lead" not in route_lower:
-                findings.append(
-                    ScopeBaselineCritiqueFinding(
-                        check_id="HTL-114",
-                        target="table3",
-                        retryable=False,
-                        field_path=f"table3_decision_rules[{idx}].commercial_control_route",
-                        message=(
-                            f"Table 3 '{r.control_dimension}' commercial_control_route must name "
-                            f"{expected_lead_label}, Delivery Manager, and PMO Lead."
-                        ),
-                    )
-                )
 
     # 4. Table 4 structural + HTL-114 + commercial checks (non-retryable)
     if len(doc.table4_classification_guide) != 4:
@@ -1211,13 +1154,24 @@ def validate_rendered_scope_baseline_docx(
                 )
             )
 
-    if len(rendered.tables) < 6:
+    for forbidden in ("Commercial Controls & Governance", "Decision Rules & Commercial Controls"):
+        if forbidden in all_para_text or any(forbidden in cell.text for t in rendered.tables for row in t.rows for cell in row.cells):
+            findings.append(
+                ScopeBaselineCritiqueFinding(
+                    check_id="DOCX-PARITY",
+                    target="document",
+                    retryable=False,
+                    message=f"Rendered .docx must not contain removed commercial section '{forbidden}'.",
+                )
+            )
+
+    if len(rendered.tables) < 5:
         findings.append(
             ScopeBaselineCritiqueFinding(
                 check_id="DOCX-PARITY",
                 target="document",
                 retryable=False,
-                message=f"Rendered .docx expected at least 6 tables (callout + 5 content tables), found {len(rendered.tables)}.",
+                message=f"Rendered .docx expected at least 5 tables (callout + 4 content tables), found {len(rendered.tables)}.",
             )
         )
         return findings
@@ -1234,14 +1188,6 @@ def validate_rendered_scope_baseline_docx(
             [
                 [r.classification, r.trigger_condition, r.governance_action, r.commercial_impact]
                 for r in doc_model.table2_change_matrix
-            ],
-        ),
-        (
-            "Table 3",
-            4,
-            [
-                [r.control_dimension, r.governing_rule, r.boundary_violation_trigger, r.commercial_control_route]
-                for r in doc_model.table3_decision_rules
             ],
         ),
         (

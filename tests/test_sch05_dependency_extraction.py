@@ -75,7 +75,7 @@ def _make_mock_task_plan(prompt: str) -> DeliverableTaskPlan:
             PlannedTask(
                 task_id="T2",
                 name=f"Execute core work for {deliv_name}",
-                owner_role="Delivery Team",
+                owner_role="Delivery Manager",
                 depends_on=["T1"],
                 duration_p50_days=d2,
                 duration_p80_days=round(d2 * 1.25, 2),

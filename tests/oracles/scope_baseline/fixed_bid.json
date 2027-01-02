@@ -29,11 +29,6 @@
       "dimension": "Operating Assumptions & Dependencies",
       "authorized_work": "• DEP-01 (Dependency): Client cloud VPC access and IAM roles [Impact: Deployment delayed; milestone gate blocked]\n• Client Obligation: Provide cloud credentials within 3 business days of kickoff",
       "excluded_scope": "Absorbing project delays caused by unfulfilled client prerequisites or third-party blockers without schedule or commercial adjustment."
-    },
-    {
-      "dimension": "Commercial Controls & Governance",
-      "authorized_work": "Governance Tier: Partnered. Only authorized project scope is permitted. Billing is tied directly to formal deliverable and milestone acceptance. Change trigger: Scope addition or budget variance > 10%.",
-      "excluded_scope": "Unapproved work-at-risk, verbal scope changes, informal requirement additions, or work performed without a countersigned Change Order."
     }
   ],
   "table2_change_matrix": [
@@ -62,38 +57,7 @@
       "commercial_impact": "Schedule baseline extended by equivalent delay duration. If standby effort is incurred, commercial adjustment or stand-down protocol is enacted."
     }
   ],
-  "table3_decision_rules": [
-    {
-      "control_dimension": "Deliverable Boundary",
-      "governing_rule": "Work is strictly gated by the formal deliverable acceptance criteria documented in the SOW.",
-      "boundary_violation_trigger": "Request for features, documentation formats, or integrations not specified in signed acceptance criteria.",
-      "commercial_control_route": "Execution rejected or routed through formal Change Order process with explicit fee adjustment."
-    },
-    {
-      "control_dimension": "Domain & Application Scope",
-      "governing_rule": "Development and configuration are restricted to the explicitly listed platforms, systems, and APIs.",
-      "boundary_violation_trigger": "Requests to integrate unlisted legacy systems, build on unsupported clouds, or support external platforms.",
-      "commercial_control_route": "Talent PM halts out-of-scope work; Delivery Manager and PMO Lead issue Scope Notice and route formal Change Order."
-    },
-    {
-      "control_dimension": "Service Depth & Delivery Boundaries",
-      "governing_rule": "Services are bounded to milestone-driven design and build activities within the contracted delivery model.",
-      "boundary_violation_trigger": "Requests for ongoing production on-call support, continuous operational maintenance, or general advisory.",
-      "commercial_control_route": "PMO Lead clarifies delivery model boundary and directs client to separate Managed Services or T&M advisory agreement."
-    },
-    {
-      "control_dimension": "Effort Burn & NTE Ceilings",
-      "governing_rule": "Milestone price is fixed; delivery team manages internal effort variance to meet agreed milestone dates.",
-      "boundary_violation_trigger": "Internal effort overrun or unauthorized work-at-risk performed without written PMO Lead approval.",
-      "commercial_control_route": "Zero billing variance passed to client; internal review required for team velocity and scope containment."
-    },
-    {
-      "control_dimension": "Core Dependency Health",
-      "governing_rule": "Client must provide environments, access credentials, and review feedback within agreed contractual SLA windows.",
-      "boundary_violation_trigger": "Client dependency remains unmet past its agreed validation date or contractual turnaround window.",
-      "commercial_control_route": "Talent PM triggers blocker; Delivery Manager and PMO Lead issue Dependency Delay Notice and extend downstream milestone dates."
-    }
-  ],
+  "table3_decision_rules": [],
   "table4_classification_guide": [
     {
       "classification": "Clarification",
@@ -132,12 +96,6 @@
       "scenario_description": "The client requests resequencing two equivalent-effort work items within 'Architecture Blueprint' so a higher-priority component is delivered first to support an upcoming stakeholder review.",
       "analysis": "The two items have equivalent estimated effort and fall entirely within the authorized milestone boundary. Total effort and completion date are unaffected.",
       "resolution_and_governance": "Classified as Reprioritization. Talent PM leads trade-off with Client Lead (Delivery Manager supporting); documented in Decision Log with no change to contract price."
-    },
-    {
-      "classification": "Expansion",
-      "scenario_description": "The client requests extending 'Architecture Blueprint' to incorporate 'Legacy on-premise database remediation', which was explicitly excluded in the SOW.",
-      "analysis": "The requested functionality represents out-of-scope work that requires additional architectural build, testing, and dedicated effort not budgeted in the fixed fee.",
-      "resolution_and_governance": "Classified as Expansion. Talent PM triggers event and halts out-of-scope work; routed to Delivery Manager and PMO Lead to draft formal Change Order with additional fee and milestone extension for client executive sign-off."
     },
     {
       "classification": "Dependency Impact",

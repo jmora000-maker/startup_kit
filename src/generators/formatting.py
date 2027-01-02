@@ -23,6 +23,49 @@ ACTION_TAG_REGEX = re.compile(
     re.IGNORECASE
 )
 
+# Shared commercial/financial exclusion regex (used by Questions Log and deck builders
+# without introducing a circular dependency on client_deck).
+COMMERCIAL_EXCLUSION_REGEX = re.compile(
+    r"(?:\$\s*\d+(?:,\d{3})*(?:\.\d+)?(?:\s*[kKmMbB](?:illion)?)?)"
+    r"|\b(?:\d+\s*(?:USD|dollars?))\b"
+    r"|\b(?:hourly|billing|blended|daily|day)\s*rates?\b"
+    r"|\b(?:rate|fee|budget)\s*caps?\b"
+    r"|\b(?:fee\s*ceiling|budget\s*overrun|margin\s*erosion|profit\s*margin|financial\s*burn|burn\s*rate|engagement\s*spend|contract\s*value)\b"
+    r"|\b(?:fixed[\s-]*fee|fixed[\s-]*bid|time\s*(?:and|&)\s*materials|T&M)\b"
+    r"|\b(?:change\s*orders?|commercial\s*risks?|commercial\s*terms?|pricing\s*terms?|commercial\s*acceptance|deposit\s*acceptance|payment\s*gates?)\b"
+    r"|\b(?:invoices?|invoicing|invoiced|billed\s*by\s*milestone|billing\s*milestones?|payment\s*schedules?|prepayments?|payment\s*terms?)\b"
+    r"|\b(?:expense\s*reimbursements?|travel\s*expenses?)\b",
+    re.IGNORECASE,
+)
+
+
+def scrub_commercial_clauses(
+    text: str,
+    pattern: re.Pattern = COMMERCIAL_EXCLUSION_REGEX,
+) -> str:
+    """Scrub financial and commercial clauses/sentences from continuous prose text (HTL-50 / HTL-54)."""
+    if not text or not text.strip():
+        return ""
+    sentences = re.split(r"(?<=[.!?])\s+", text.strip())
+    clean_sentences = []
+    for s in sentences:
+        s_clean = s.strip()
+        if not s_clean:
+            continue
+        if not pattern.search(s_clean):
+            clean_sentences.append(s_clean)
+        else:
+            clauses = re.split(r"(?:,\s*(?:and\s+)?|;\s*|\s+and\s+)", s_clean)
+            clean_clauses = [c.strip() for c in clauses if c.strip() and not pattern.search(c)]
+            if clean_clauses:
+                if len(clean_clauses) == 1:
+                    clean_sentences.append(clean_clauses[0])
+                else:
+                    clean_sentences.append(", ".join(clean_clauses))
+    if clean_sentences:
+        return " ".join(clean_sentences)
+    return ""
+
 
 def set_cell_background(cell, hex_color: str):
     """Set the background color of a table cell."""

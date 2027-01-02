@@ -29,11 +29,6 @@
       "dimension": "Operating Assumptions & Dependencies",
       "authorized_work": "• DEP-01 (Dependency): Client API Specifications [Impact: Idle team capacity risk]",
       "excluded_scope": "Absorbing project delays caused by unfulfilled client prerequisites or third-party blockers without schedule or commercial adjustment."
-    },
-    {
-      "dimension": "Commercial Controls & Governance",
-      "authorized_work": "Governance Tier: Partnered. Work defined fresh per sprint backlog in accordance with agreed roadmap. Invoicing is based on contracted flat weekly retainer fees per active sprint cycle. Change trigger: Scope shift requiring team composition or capacity adjustment, or roadmap redirection exceeding current velocity.",
-      "excluded_scope": "Unapproved team capacity expansion, unreviewed backlog work-at-risk, or delivery commitments outside the contracted agile retainer without an approved SOW Amendment."
     }
   ],
   "table2_change_matrix": [
@@ -62,38 +57,7 @@
       "commercial_impact": "Capacity redirected to protect sprint velocity; unblocked backlog required to prevent team stand-down or commercial adjustment."
     }
   ],
-  "table3_decision_rules": [
-    {
-      "control_dimension": "Deliverable Boundary",
-      "governing_rule": "Work items are defined fresh per sprint backlog in accordance with agreed product roadmap priorities.",
-      "boundary_violation_trigger": "Introduction of unvetted epics or out-of-roadmap capabilities without prior sprint backlog refinement.",
-      "commercial_control_route": "Product Manager pauses story intake; aligns with Client PO on roadmap sequencing in upcoming sprint refinement."
-    },
-    {
-      "control_dimension": "Domain & Application Scope",
-      "governing_rule": "Delivery focuses on agreed product roadmaps, sprint backlogs, and designated target repositories.",
-      "boundary_violation_trigger": "Introduction of workstreams or external domains outside agreed product roadmap boundaries.",
-      "commercial_control_route": "Product Manager triggers scope review; Delivery Manager and PMO Lead align with client on backlog trade-offs or team expansion."
-    },
-    {
-      "control_dimension": "Service Depth & Delivery Boundaries",
-      "governing_rule": "Sprint velocity is bounded by the named weekly team capacity ceiling (hours per role).",
-      "boundary_violation_trigger": "Backlog demand consistently exceeding authorized weekly team capacity allocations.",
-      "commercial_control_route": "Product Manager and Client PO adjust sprint commitments; Delivery Manager scopes additional team capacity if sustained."
-    },
-    {
-      "control_dimension": "Effort Burn & NTE Ceilings",
-      "governing_rule": "Flat weekly fee applies; weekly team capacity serves as the not-to-exceed operational ceiling.",
-      "boundary_violation_trigger": "Sprint effort reaching weekly capacity ceiling or unapproved overtime requested.",
-      "commercial_control_route": "Product Manager caps sprint output within weekly capacity envelope; PMO Lead ensures zero unapproved fee variance."
-    },
-    {
-      "control_dimension": "Core Dependency Health",
-      "governing_rule": "Client PO maintains a continuously-ready backlog of Definition-of-Ready stories and timely reviews.",
-      "boundary_violation_trigger": "Ready backlog falls below the agreed buffer or client dependency delays block active sprint execution.",
-      "commercial_control_route": "Product Manager pivots team; Delivery Manager and PMO Lead issue dependency notice and initiate stand-down if blocker persists beyond agreed turnaround window."
-    }
-  ],
+  "table3_decision_rules": [],
   "table4_classification_guide": [
     {
       "classification": "Clarification",
@@ -130,8 +94,8 @@
     {
       "classification": "Reprioritization",
       "scenario_description": "The client PO requests reordering the sprint backlog to prioritize a higher-value backlog item ahead of a lower-priority item within 'Sprint Backlog Features'.",
-      "analysis": "The client PO exercises contractual rights to resequence sprint backlog priorities within agreed roadmap boundaries and team capacity without requiring a Change Order.",
-      "resolution_and_governance": "Classified as Reprioritization. Client Product Owner decides trade-off; Product Manager facilitates and confirms capacity within weekly envelope; zero Change Order required."
+      "analysis": "The client PO exercises contractual rights to resequence sprint backlog priorities within agreed roadmap boundaries.",
+      "resolution_and_governance": "Classified as Reprioritization. Client Product Owner decides trade-off, Product Manager facilitates, confirms capacity within weekly envelope."
     },
     {
       "classification": "Expansion",

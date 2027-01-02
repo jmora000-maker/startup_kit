@@ -1,11 +1,14 @@
 """Builder for the Scope Baseline document model (HTL-108)."""
 
 import logging
-from typing import List, Optional
+import re
+from typing import List, Optional, Tuple
 from src.config import config
 from src.core.interfaces import ILLMClient
 from src.core.models import StartupKitBaseline
+from src.generators.formatting import COMMERCIAL_EXCLUSION_REGEX, scrub_commercial_clauses
 from src.generators.scope_baseline.models import (
+    PracticalDecisionExample,
     ScopeBaselineDocument,
     ScopeBaselineCritiqueError,
     ScopeBaselineCritiqueFinding,
@@ -15,7 +18,6 @@ from src.generators.scope_baseline.templates import (
     resolve_contract_variant,
     build_table1_summary_rows,
     build_table2_change_matrix_rows,
-    build_table3_decision_rules_rows,
     build_table4_classification_guide_rows,
     build_table5_fallback_examples,
 )
@@ -29,8 +31,73 @@ from src.generators.scope_baseline.validator import (
 
 logger = logging.getLogger(__name__)
 
-TABLE5_SYSTEM_PROMPT = """You are an expert PMO Delivery Consultant drafting Section 5 ("Practical Example Decisions") of a project Scope Baseline document.
+TABLE5_SYSTEM_PROMPT = """You are an expert PMO Delivery Consultant drafting Section 4 ("Practical Example Decisions") of a project Scope Baseline document.
 Your job is to generate exactly 4 realistic, hypothetical decision scenarios grounded strictly in the project's real scope boundary, deliverables, exclusions, and commercial structure."""
+
+# Table 5 commercial safety net: extend shared COMMERCIAL_EXCLUSION_REGEX with NTE / not-to-exceed
+# so dollar figures, billing/payment terms, and NTE ceiling references cannot leak into talent-facing output.
+TABLE5_COMMERCIAL_EXCLUSION_REGEX = re.compile(
+    COMMERCIAL_EXCLUSION_REGEX.pattern + r"|\b(?:NTE|not[-\s]*to[-\s]*exceed)\b",
+    re.IGNORECASE,
+)
+
+_MIN_SCRUBBED_CHARS = 20
+_MIN_SCRUBBED_WORDS = 4
+
+
+def scrub_table5_commercial_content(
+    examples: List[PracticalDecisionExample],
+) -> Tuple[List[PracticalDecisionExample], int]:
+    """Scrub commercial/financial clauses from Table 5 rows, dropping any row left incoherent.
+
+    Returns ``(clean_examples, dropped_count)``. Never invents replacement content for dropped rows.
+    """
+    clean_examples: List[PracticalDecisionExample] = []
+    dropped_count = 0
+    for ex in examples:
+        drop_row = False
+        updated_fields = {}
+        for field_name in ("scenario_description", "analysis", "resolution_and_governance"):
+            raw_val = getattr(ex, field_name) or ""
+            if not TABLE5_COMMERCIAL_EXCLUSION_REGEX.search(raw_val):
+                continue
+            scrubbed = scrub_commercial_clauses(
+                raw_val,
+                pattern=TABLE5_COMMERCIAL_EXCLUSION_REGEX,
+            ).strip()
+            lost_role_routing = field_name == "resolution_and_governance" and (
+                ("delivery manager" in raw_val.lower() and "delivery manager" not in scrubbed.lower())
+                or ("pmo lead" in raw_val.lower() and "pmo lead" not in scrubbed.lower())
+            )
+            if (
+                not scrubbed
+                or TABLE5_COMMERCIAL_EXCLUSION_REGEX.search(scrubbed)
+                or len(scrubbed) < _MIN_SCRUBBED_CHARS
+                or len(scrubbed.split()) < _MIN_SCRUBBED_WORDS
+                or lost_role_routing
+            ):
+                logger.warning(
+                    "Table 5 row '%s' dropped by commercial safety net: field '%s' was empty, lost role routing, or incoherent after scrubbing.",
+                    ex.classification,
+                    field_name,
+                )
+                drop_row = True
+                break
+            if scrubbed[-1] not in ".!?":
+                scrubbed += "."
+            updated_fields[field_name] = scrubbed
+            logger.warning(
+                "Table 5 row '%s' had commercial content scrubbed from field '%s'.",
+                ex.classification,
+                field_name,
+            )
+        if drop_row:
+            dropped_count += 1
+            continue
+        clean_examples.append(
+            ex.model_copy(update=updated_fields) if updated_fields else ex
+        )
+    return clean_examples, dropped_count
 
 COMMERCIAL_FRAMING_RULES = {
     "Fixed Bid": (
@@ -153,10 +220,10 @@ def build_scope_baseline_document(
     governance_tier = baseline.governance_tier or "Partnered"
     delivery_model = charter.delivery_model if (charter and charter.delivery_model) else "Toptal Talent Team (Agile/Milestone Hybrid)"
 
-    # Deterministic generation for Tables 1 to 4
+    # Deterministic generation for Tables 1, 2, and 4 (Table 3 removed from talent-facing output)
     table1 = build_table1_summary_rows(baseline, variant)
     table2 = build_table2_change_matrix_rows(baseline, variant)
-    table3 = build_table3_decision_rules_rows(baseline, variant)
+    table3 = []
     table4 = build_table4_classification_guide_rows(baseline, variant)
 
     # Validate Tables 1-4 FIRST: never retry deterministic code, always block + human fix
@@ -322,6 +389,8 @@ def build_scope_baseline_document(
     else:
         table5_examples = build_table5_fallback_examples(baseline, variant)
 
+    table5_examples, dropped_t5_rows = scrub_table5_commercial_content(table5_examples)
+
     doc_model = ScopeBaselineDocument(
         project_name=project_name,
         client_name=client_name,
@@ -336,6 +405,20 @@ def build_scope_baseline_document(
     )
 
     final_findings = critique_scope_baseline_document(doc_model, baseline=baseline)
+    if dropped_t5_rows > 0:
+        # Rows intentionally dropped by the commercial safety net are never replaced with invented text.
+        final_findings = [
+            f
+            for f in final_findings
+            if not (
+                f.target == "table5"
+                and (
+                    "must have exactly 4 examples" in f.message
+                    or "classifications mismatch" in f.message
+                    or "fewer than 2 distinct project entities" in f.message
+                )
+            )
+        ]
     if final_findings:
         notes = format_scope_baseline_escalation_notes(final_findings, attempts=0)
         raise ScopeBaselineCritiqueError(

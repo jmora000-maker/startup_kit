@@ -131,35 +131,9 @@ def write_scope_baseline_docx(doc_model: ScopeBaselineDocument, target_path: Pat
     doc.add_paragraph().paragraph_format.space_after = Pt(8)
 
     # ==========================================
-    # Section 3: Decision Rules & Commercial Controls (Table 3)
+    # Section 3: Scope Classification Guide (Table 4)
     # ==========================================
-    add_section_heading(doc, "3. Decision Rules & Commercial Controls", level=1)
-    doc.add_paragraph(
-        f"Operational controls and commercial mechanisms enforced across 5 critical delivery dimensions under {doc_model.contract_variant} framing."
-    )
-
-    t3 = doc.add_table(rows=1, cols=4)
-    t3.alignment = WD_TABLE_ALIGNMENT.CENTER
-    hdr3 = t3.rows[0].cells
-    hdr3[0].text = "Control Dimension"
-    hdr3[1].text = "Governing Rule & Authorized Standard"
-    hdr3[2].text = "Boundary Violation & Action Trigger"
-    hdr3[3].text = "Contract Relief / Control Route"
-
-    for r in doc_model.table3_decision_rules:
-        row = t3.add_row().cells
-        format_cell_text_and_highlight(row[0], r.control_dimension)
-        format_cell_text_and_highlight(row[1], r.governing_rule)
-        format_cell_text_and_highlight(row[2], r.boundary_violation_trigger)
-        format_cell_text_and_highlight(row[3], r.commercial_control_route)
-
-    style_table(t3, col_widths=[1.4, 1.8, 1.8, 1.5])
-    doc.add_paragraph().paragraph_format.space_after = Pt(8)
-
-    # ==========================================
-    # Section 4: Scope Classification Guide (Table 4)
-    # ==========================================
-    add_section_heading(doc, "4. Scope Classification Guide", level=1)
+    add_section_heading(doc, "3. Scope Classification Guide", level=1)
     doc.add_paragraph(
         "Operational criteria and approval thresholds for classifying incoming requests during project execution."
     )
@@ -183,9 +157,9 @@ def write_scope_baseline_docx(doc_model: ScopeBaselineDocument, target_path: Pat
     doc.add_paragraph().paragraph_format.space_after = Pt(8)
 
     # ==========================================
-    # Section 5: Practical Example Decisions (Table 5)
+    # Section 4: Practical Example Decisions (Table 5)
     # ==========================================
-    add_section_heading(doc, "5. Practical Example Decisions", level=1)
+    add_section_heading(doc, "4. Practical Example Decisions", level=1)
     doc.add_paragraph(
         "Concrete, hypothetical delivery scenarios illustrating how scope baseline rules and commercial protocols apply to realistic situations."
     )

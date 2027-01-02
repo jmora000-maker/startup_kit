@@ -108,18 +108,13 @@ def test_htl_116_item1_scope_baseline_filename_slug(tmp_path: Path):
 
 
 def test_htl_116_item2_table1_model_neutral_governance_tier():
-    """Item 2: Verify Table 1 Row 6 Governance Tier parenthetical is model-neutral across all models."""
+    """Item 2: Verify Table 1 Row 6 ('Commercial Controls & Governance') is removed across all models (Prompt C)."""
     for variant in ["Fixed Bid", "Time and Materials", "Programmatic"]:
         b = _create_programmatic_mock_baseline()
         b.contract_type = variant
         rows = build_table1_summary_rows(b, variant)
-        r6 = next(r for r in rows if r.dimension == "Commercial Controls & Governance")
-        
-        # Must contain "Governance Tier: Partnered." without commercial model names in parenthetical
-        assert "Governance Tier: Partnered." in r6.authorized_work
-        assert "(Fixed Bid)" not in r6.authorized_work
-        assert "(Time & Materials)" not in r6.authorized_work
-        assert "(Programmatic)" not in r6.authorized_work
+        assert len(rows) == 5
+        assert all(r.dimension != "Commercial Controls & Governance" for r in rows)
 
 
 def test_htl_116_item3_client_deck_slide5_engagement_overview_fallbacks(tmp_path: Path):

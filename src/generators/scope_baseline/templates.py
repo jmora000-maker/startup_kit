@@ -4,6 +4,7 @@ import logging
 import re
 from typing import List, Optional
 from src.core.models import StartupKitBaseline
+from src.generators.formatting import COMMERCIAL_EXCLUSION_REGEX
 from src.generators.scope_baseline.models import (
     ScopeBaselineSummaryRow,
     ChangeDecisionMatrixRow,
@@ -175,61 +176,13 @@ def build_table1_summary_rows(baseline: StartupKitBaseline, variant: str) -> Lis
         dep_items.extend(sow_int.dependencies)
     if sow_int and sow_int.customer_obligations:
         for cob in sow_int.customer_obligations:
+            if COMMERCIAL_EXCLUSION_REGEX.search(str(cob)):
+                continue
             dep_items.append(f"Client Obligation: {cob}")
     auth_r5 = _format_bullet_list(dep_items, default_text="Timely client reviews, environment provisioning, credential access, and designated stakeholder approvals.")
     excl_r5 = (
         "Absorbing project delays caused by unfulfilled client prerequisites or third-party blockers without schedule or commercial adjustment."
     )
-
-    # Row 6: Commercial Controls & Governance
-    guardrails = baseline.commercial_guardrails
-    gov_tier = baseline.governance_tier or "Partnered"
-    if is_fixed:
-        approved_rule = guardrails.approved_work_rule if guardrails else "Only authorized project scope and approved Change Orders are authorized for execution."
-        change_trigger = guardrails.change_control_trigger if guardrails else "Material scope shift, timeline variance beyond agreed threshold, or deliverable criteria alteration."
-        auth_r6 = (
-            f"Governance Tier: {gov_tier}. {approved_rule} Billing is tied directly to formal deliverable and milestone acceptance. "
-            f"Change trigger: {change_trigger}."
-        )
-        excl_r6 = (
-            "Unapproved work-at-risk, verbal scope changes, informal requirement additions, or work performed without a countersigned Change Order."
-        )
-    elif is_prog:
-        approved_rule = (
-            guardrails.approved_work_rule
-            if (guardrails and guardrails.approved_work_rule and "timesheet" not in guardrails.approved_work_rule.lower())
-            else "Only prioritized backlog items within contracted weekly team capacity are authorized for sprint execution."
-        )
-        default_cg_trigger = type(guardrails).model_fields["change_control_trigger"].default if guardrails else ""
-        change_trigger = (
-            guardrails.change_control_trigger
-            if (
-                guardrails
-                and guardrails.change_control_trigger
-                and guardrails.change_control_trigger.strip() != default_cg_trigger
-                and "NTE" not in guardrails.change_control_trigger
-                and "burn" not in guardrails.change_control_trigger.lower()
-                and "budget variance" not in guardrails.change_control_trigger.lower()
-            )
-            else "Scope shift requiring team composition or capacity adjustment, or roadmap redirection exceeding current velocity"
-        )
-        auth_r6 = (
-            f"Governance Tier: {gov_tier}. {approved_rule} Invoicing is based on contracted flat weekly retainer fees per active sprint cycle. "
-            f"Change trigger: {change_trigger}."
-        )
-        excl_r6 = (
-            "Unapproved team capacity expansion, unreviewed backlog work-at-risk, or delivery commitments outside the contracted agile retainer without an approved SOW Amendment."
-        )
-    else:
-        approved_rule = guardrails.approved_work_rule if guardrails else "Only authorized work packages and prioritized tasks within agreed weekly effort caps are authorized for execution."
-        change_trigger = guardrails.change_control_trigger if guardrails else "Burn rate exceeding authorized weekly cap or scope addition requiring NTE increase."
-        auth_r6 = (
-            f"Governance Tier: {gov_tier}. {approved_rule} Billing is based on approved timesheets and authorized effort burn. "
-            f"Change trigger: {change_trigger}."
-        )
-        excl_r6 = (
-            "Effort burn exceeding contractual NTE ceiling, work on unauthorized tasks or out-of-scope work packages, or unbudgeted staffing additions without written approval."
-        )
 
     return [
         ScopeBaselineSummaryRow(
@@ -256,11 +209,6 @@ def build_table1_summary_rows(baseline: StartupKitBaseline, variant: str) -> Lis
             dimension="Operating Assumptions & Dependencies",
             authorized_work=auth_r5,
             excluded_scope=excl_r5,
-        ),
-        ScopeBaselineSummaryRow(
-            dimension="Commercial Controls & Governance",
-            authorized_work=auth_r6,
-            excluded_scope=excl_r6,
         ),
     ]
 

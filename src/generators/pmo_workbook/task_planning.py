@@ -22,7 +22,7 @@ import math
 import re
 from collections import deque
 from datetime import date, timedelta
-from typing import Dict, List, Literal, Optional, Sequence, Set
+from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -42,6 +42,45 @@ MEDIUM_RISK_MIN_DAYS = 1.0
 MEDIUM_RISK_WINDOW_FRACTION = 0.25
 
 
+DEFAULT_STAFFED_ROSTER_ROLES: Tuple[str, ...] = (
+    "PMO Lead",
+    "Delivery Manager",
+    "Talent PM",
+)
+
+
+def build_staffed_roster(
+    charter: Optional[Any] = None,
+    *,
+    allowed_roles: Optional[Sequence[str]] = None,
+) -> Tuple[List[str], str]:
+    """Build the canonical staffed roster roles list and prompt block from baseline.charter."""
+    if allowed_roles is not None:
+        cleaned = [r.strip() for r in allowed_roles if r and r.strip()]
+        roles = cleaned or list(DEFAULT_STAFFED_ROSTER_ROLES)
+    else:
+        roles = list(DEFAULT_STAFFED_ROSTER_ROLES)
+
+    role_attr_map = {
+        "pmo lead": "pmo_lead",
+        "delivery manager": "delivery_manager",
+        "talent pm": "talent_pm",
+    }
+    lines: List[str] = []
+    for role in roles:
+        attr = role_attr_map.get(role.lower())
+        person = ""
+        if charter is not None and attr:
+            raw = getattr(charter, attr, None)
+            if raw and str(raw).strip():
+                person = str(raw).strip()
+        if person:
+            lines.append(f"- {role} ({person})")
+        else:
+            lines.append(f"- {role}")
+    return roles, "\n".join(lines)
+
+
 class PlannedTask(BaseModel):
     """A single LLM-planned Level 4 WBS task with P50/P80 working-day durations (no dates)."""
 
@@ -52,7 +91,10 @@ class PlannedTask(BaseModel):
         description="Concise action-oriented task name tailored specifically to this deliverable."
     )
     owner_role: str = Field(
-        description="Delivery role responsible (e.g. 'Talent PM', 'Delivery Manager', 'Solution Architect', 'Data Engineer', 'Client Stakeholder')."
+        description=(
+            "Delivery role responsible — MUST be one of the staffed roles listed in the prompt "
+            "(e.g. 'PMO Lead', 'Delivery Manager', 'Talent PM'). Never invent specialist titles not on the staffed roster."
+        )
     )
     depends_on: List[str] = Field(
         default_factory=list,
@@ -276,6 +318,7 @@ CRITICAL RULES:
 - NEVER include or invent calendar dates — dates are computed deterministically from your durations and dependencies.
 - Tailor every task name specifically to the deliverable's actual nature (e.g., discovery/strategy workshop, architecture design, legal/risk document, software build, integration, testing/UAT). Do NOT emit generic SDLC boilerplate like "unit test" or "demo" for non-software documents.
 - NEVER include the client review, acceptance, or sign-off period as a task inside the plan — the client review window is a downstream activity that runs AFTER submission. The plan must cover ONLY the work required to produce, internally verify, and submit the deliverable for review (do NOT count client review/acceptance days inside your P50/P80 critical path).
+- Assign every task's `owner_role` STRICTLY to one of the staffed roster roles provided in the prompt (e.g., PMO Lead, Delivery Manager, Talent PM). NEVER invent specialist titles that are not on the staffed roster.
 - Respect the fixed working-day window: the P50 critical path (longest dependency chain using duration_p50_days) MUST fit within the available working days. Parallelize genuinely independent tasks when appropriate.
 - `depends_on` must be a valid acyclic DAG referencing only task_id values present in your `tasks` list.
 - For every task, `duration_p80_days >= duration_p50_days > 0`."""
@@ -297,6 +340,9 @@ MILESTONE CONTEXT:
 - Milestone Description: {milestone_description}
 - Fixed Deliverable Window: {window_start} to {window_finish} ({available_days} working days available, Mon-Fri)
 
+STAFFED ROSTER (ONLY allowed `owner_role` values):
+{staffed_roster_block}
+
 LINKED WORK PACKAGES / SOW ITEMS:
 {context_block}
 
@@ -307,7 +353,8 @@ REQUIREMENTS:
 4. Express dependencies strictly using local `task_id` strings (e.g., "T1", "T2") in `depends_on`. No self-links, no unknown IDs, no cycles.
 5. Provide realistic `duration_p50_days` (median) and `duration_p80_days` (conservative, >= p50) in working days (fractions like 0.5 are allowed for tight windows).
 6. Ensure the P50 critical path fits within {available_days:.1f} working days.
-7. Include a brief 1-sentence `rationale` on each task explaining why it is needed or how the duration was estimated."""
+7. Include a brief 1-sentence `rationale` on each task explaining why it is needed or how the duration was estimated.
+8. Set every task's `owner_role` to an exact role name from the STAFFED ROSTER above ({allowed_roles_str}). Do NOT invent other titles."""
 
 
 def working_days_between(start: date, end: date) -> List[date]:
@@ -450,11 +497,36 @@ def find_review_window_violations(
     return errors
 
 
+def find_owner_role_violations(
+    plan: DeliverableTaskPlan,
+    allowed_owner_roles: Optional[Sequence[str]],
+) -> List[str]:
+    """Flag any task whose owner_role is not in the actual staffed roster."""
+    if not allowed_owner_roles:
+        return []
+    allowed_list = [r.strip() for r in allowed_owner_roles if r and r.strip()]
+    if not allowed_list:
+        return []
+    allowed_lower = {r.lower() for r in allowed_list}
+    allowed_display = ", ".join(allowed_list)
+    errors: List[str] = []
+    for task in plan.tasks:
+        tid = (task.task_id or "").strip()
+        role = (task.owner_role or "").strip()
+        if role.lower() not in allowed_lower:
+            errors.append(
+                f"OWNER ROLE VIOLATION: Task '{tid}' ('{task.name}') assigns owner_role='{role}', "
+                f"which is not on the staffed roster. Use ONLY one of: {allowed_display}."
+            )
+    return errors
+
+
 def validate_task_plan_structure(
     plan: DeliverableTaskPlan,
     expected_deliverable_id: str,
     *,
     review_window: Optional[str] = None,
+    allowed_owner_roles: Optional[Sequence[str]] = None,
 ) -> List[str]:
     """Validate IDs, task uniqueness, references, durations, acyclicity, and review-window exclusion BEFORE CPM.
 
@@ -516,6 +588,9 @@ def validate_task_plan_structure(
     if review_window:
         errors.extend(find_review_window_violations(plan, review_window))
 
+    if allowed_owner_roles:
+        errors.extend(find_owner_role_violations(plan, allowed_owner_roles))
+
     return errors
 
 
@@ -558,10 +633,11 @@ def check_plan_against_window(
     *,
     deliverable_name: str = "",
     review_window: Optional[str] = None,
+    allowed_owner_roles: Optional[Sequence[str]] = None,
     attempt: int = 1,
     max_attempts: int = 3,
 ) -> WindowCheckResult:
-    """Validate structure/cycles/review-window exclusion first, then run deterministic CPM against [deliv_start, deliv_finish]."""
+    """Validate structure/cycles/review-window/owner-roster first, then run deterministic CPM against [deliv_start, deliv_finish]."""
     window_days = working_days_between(deliv_start, deliv_finish)
     # Edge case: if a short SOW range falls entirely on a weekend, use the calendar span as fallback
     # so we don't divide/index into an empty list.
@@ -572,16 +648,27 @@ def check_plan_against_window(
         plan,
         expected_deliverable_id,
         review_window=review_window,
+        allowed_owner_roles=allowed_owner_roles,
     )
     if structural_errors:
         has_review_violation = any("REVIEW WINDOW VIOLATION" in e for e in structural_errors)
-        action_hint = (
-            "Remove any task that embeds the downstream client review/acceptance/sign-off window "
-            "(stop at production, internal verification, and submission/evidence handover) and ensure "
-            "`depends_on` forms a valid acyclic DAG referencing only valid task_ids in this plan."
-            if has_review_violation
-            else "Fix all structural/dependency errors so `depends_on` forms a valid acyclic DAG referencing only valid task_ids in this plan."
+        has_owner_violation = any("OWNER ROLE VIOLATION" in e for e in structural_errors)
+        hints: List[str] = []
+        if has_review_violation:
+            hints.append(
+                "Remove any task that embeds the downstream client review/acceptance/sign-off window "
+                "(stop at production, internal verification, and submission/evidence handover)."
+            )
+        if has_owner_violation and allowed_owner_roles:
+            hints.append(
+                "Set every task's `owner_role` strictly to one of the staffed roster roles: "
+                + ", ".join(r.strip() for r in allowed_owner_roles if r and r.strip())
+                + "."
+            )
+        hints.append(
+            "Ensure `depends_on` forms a valid acyclic DAG referencing only valid task_ids in this plan."
         )
+        action_hint = " ".join(hints)
         violation_msg = (
             f"STRUCTURAL/GRAPH VIOLATION (Attempt {attempt}/{max_attempts}) for {expected_deliverable_id}:\n"
             + "\n".join(f"- {err}" for err in structural_errors)
@@ -731,9 +818,14 @@ def _build_base_prompt(
     available_days: int,
     acceptance_mode: str,
     context_items: Optional[Sequence[str]] = None,
+    *,
+    allowed_owner_roles: Optional[Sequence[str]] = None,
+    staffed_roster_block: Optional[str] = None,
 ) -> str:
     ctx_lines = [f"- {c.strip()}" for c in (context_items or []) if c and c.strip()]
     context_block = "\n".join(ctx_lines) if ctx_lines else "None specified"
+    roles_list, default_block = build_staffed_roster(allowed_roles=allowed_owner_roles)
+    roster_block = (staffed_roster_block or "").strip() or default_block
     return TASK_PLANNING_PROMPT_TEMPLATE.format(
         deliverable_id=deliverable.id,
         deliverable_name=(deliverable.name or deliverable.description or deliverable.id).strip(),
@@ -748,6 +840,8 @@ def _build_base_prompt(
         window_start=deliv_start.isoformat(),
         window_finish=deliv_finish.isoformat(),
         available_days=available_days,
+        staffed_roster_block=roster_block,
+        allowed_roles_str=", ".join(roles_list),
         context_block=context_block,
     )
 
@@ -912,6 +1006,8 @@ def plan_deliverable_tasks(
     max_retries: Optional[int] = None,
     max_critique_retries: Optional[int] = None,
     context_items: Optional[Sequence[str]] = None,
+    allowed_owner_roles: Optional[Sequence[str]] = None,
+    staffed_roster_block: Optional[str] = None,
 ) -> DeliverableTaskPlanResult:
     """Run the propose -> validate/CPM -> post-convergence critique -> retry-with-feedback loop for one deliverable.
 
@@ -967,6 +1063,9 @@ def plan_deliverable_tasks(
         if max_critique_retries is None
         else max(0, int(max_critique_retries))
     )
+    effective_roles, effective_roster_block = build_staffed_roster(allowed_roles=allowed_owner_roles)
+    if staffed_roster_block and staffed_roster_block.strip():
+        effective_roster_block = staffed_roster_block.strip()
     base_prompt = _build_base_prompt(
         deliverable=deliverable,
         milestone=milestone,
@@ -975,6 +1074,8 @@ def plan_deliverable_tasks(
         available_days=available_days,
         acceptance_mode=acceptance_mode,
         context_items=context_items,
+        allowed_owner_roles=effective_roles,
+        staffed_roster_block=effective_roster_block,
     )
 
     last_feedback: Optional[str] = None
@@ -1041,6 +1142,7 @@ def plan_deliverable_tasks(
             expected_deliverable_id=deliverable.id,
             deliverable_name=d_name,
             review_window=deliverable.review_window,
+            allowed_owner_roles=effective_roles if allowed_owner_roles is not None else None,
             attempt=attempt,
             max_attempts=attempt_limit,
         )

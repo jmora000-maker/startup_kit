@@ -653,11 +653,124 @@ def build_slide12_model(
     return Slide12Model(risks=risk_items)
 
 
-def build_slide15_model(baseline: StartupKitBaseline) -> Slide15Model:
-    """Build Slide 15 model (Next Steps) with real stakeholder derivation and relative due dates (HTL-118)."""
-    candidates: List[NextStepItem] = []
+_ORDINAL_DAY_MAP = {
+    "first": "1",
+    "second": "2",
+    "third": "3",
+    "fourth": "4",
+    "fifth": "5",
+    "sixth": "6",
+    "seventh": "7",
+    "eighth": "8",
+    "ninth": "9",
+    "tenth": "10",
+}
 
-    # Helper to resolve client owner
+_CARDINAL_NUM_MAP = {
+    "one": "1",
+    "two": "2",
+    "three": "3",
+    "four": "4",
+    "five": "5",
+    "six": "6",
+    "seven": "7",
+    "eight": "8",
+    "nine": "9",
+    "ten": "10",
+}
+
+_END_OF_BDAY_NUM_RE = re.compile(
+    r"\b(?:(?:by|before|no\s+later\s+than)\s+)?(?:the\s+)?end\s+of\s+(?:the\s+)?business\s+day\s+(\d+)\b",
+    re.IGNORECASE,
+)
+_END_OF_ORDINAL_BDAY_RE = re.compile(
+    r"\b(?:(?:by|before|no\s+later\s+than)\s+)?(?:the\s+)?end\s+of\s+(?:the\s+)?"
+    r"(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+(?:st|nd|rd|th)?)"
+    r"\s+business\s+day\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_DATE_DUE_RE = re.compile(
+    r"\b(by|before|on|prior\s+to)\s+([A-Z][a-z]+\s+\d{1,2},?\s*\d{4}|\d{4}-\d{2}-\d{2})\b",
+)
+_WITHIN_DURATION_RE = re.compile(
+    r"\bwithin\s+(?:(one|two|three|four|five|six|seven|eight|nine|ten)\s*\((\d+)\)|(\d+)|"
+    r"(one|two|three|four|five|six|seven|eight|nine|ten))\s+"
+    r"(business\s+days?|working\s+days?|calendar\s+days?|days?|weeks?)\b",
+    re.IGNORECASE,
+)
+_RELATIVE_DAY_WEEK_RE = re.compile(
+    r"\b(?:by|on|at|before|prior\s+to)\s+(?:the\s+)?(week\s+\d+|day\s+\d+)\b",
+    re.IGNORECASE,
+)
+_EVENT_ANCHOR_DUE_RE = re.compile(
+    r"\b(at|by|before|prior\s+to)\s+(?:the\s+)?"
+    r"(kickoff(?:\s+workshop|\s+meeting)?|final\s+readout|estimated\s+completion\s+date|"
+    r"completion\s+date|start\s+date|go-live)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_stated_due(text: str) -> Optional[str]:
+    """Extract a concise stated deadline phrase from obligation/item text, or None if unstated."""
+    if not text:
+        return None
+
+    m = _END_OF_BDAY_NUM_RE.search(text)
+    if m:
+        return f"End of business day {m.group(1)}"
+
+    m = _END_OF_ORDINAL_BDAY_RE.search(text)
+    if m:
+        token = m.group(1).lower()
+        num = _ORDINAL_DAY_MAP.get(token) or re.sub(r"(st|nd|rd|th)$", "", token)
+        return f"End of business day {num}"
+
+    m = _EXPLICIT_DATE_DUE_RE.search(text)
+    if m:
+        prep = re.sub(r"\s+", " ", m.group(1)).strip().capitalize()
+        return f"{prep} {m.group(2).strip()}"
+
+    m = _WITHIN_DURATION_RE.search(text)
+    if m:
+        num = m.group(2) or m.group(3) or _CARDINAL_NUM_MAP.get((m.group(4) or "").lower())
+        unit = re.sub(r"\s+", " ", m.group(5)).strip().lower()
+        if num:
+            return f"Within {num} {unit}"
+
+    m = _RELATIVE_DAY_WEEK_RE.search(text)
+    if m:
+        return re.sub(r"\s+", " ", m.group(1)).strip().title()
+
+    m = _EVENT_ANCHOR_DUE_RE.search(text)
+    if m:
+        prep = re.sub(r"\s+", " ", m.group(1)).strip().capitalize()
+        anchor_raw = re.sub(r"\s+", " ", m.group(2)).strip()
+        anchor = "Go-Live" if anchor_raw.lower() == "go-live" else anchor_raw.title()
+        return f"{prep} {anchor}"
+
+    return None
+
+
+def build_slide15_model(baseline: StartupKitBaseline) -> Slide15Model:
+    """Build Slide 15 model (Next Steps) with real client-side owner derivation and stated due dates (HTL-118)."""
+    candidates: List[NextStepItem] = []
+    is_programmatic = bool(
+        baseline.contract_type
+        and any(k in baseline.contract_type.strip().lower() for k in ("programmatic", "retainer"))
+    )
+
+    # Collect internal Toptal staff names so they are never assigned as client_owner
+    internal_names = set()
+    if baseline.charter:
+        for role_val in (
+            baseline.charter.delivery_manager,
+            baseline.charter.talent_pm,
+            baseline.charter.pmo_lead,
+        ):
+            if role_val and not role_val.startswith("["):
+                internal_names.add(role_val.strip().lower())
+
+    # Helper to resolve client owner (requires explicit client-side org or role signal)
     client_name = (
         baseline.charter.client_name
         if baseline.charter and baseline.charter.client_name and not baseline.charter.client_name.startswith("[")
@@ -667,13 +780,34 @@ def build_slide15_model(baseline: StartupKitBaseline) -> Slide15Model:
     if baseline.stakeholders:
         for s in baseline.stakeholders:
             if s.name and not s.name.startswith("["):
+                name_l = s.name.strip().lower()
                 role_l = (s.role or "").lower()
                 org_l = (s.organization or "").lower()
-                if "client" in org_l or any(k in role_l for k in ("product owner", "client", "sponsor", "po", "lead")):
+                if "toptal" in org_l or name_l in internal_names:
+                    continue
+                is_client_org = "client" in org_l or (
+                    client_name != "Client" and client_name.lower() in org_l
+                )
+                is_client_role = any(
+                    k in role_l
+                    for k in (
+                        "product owner",
+                        "client sponsor",
+                        "client contact",
+                        "client approver",
+                        "client stakeholder",
+                        "client representative",
+                        "executive sponsor",
+                        "business owner",
+                        "client",
+                        "sponsor",
+                    )
+                ) or bool(re.search(r"\bpo\b", role_l))
+                if is_client_org or is_client_role:
                     client_owner = s.name
                     break
     if not client_owner:
-        client_owner = f"{client_name} Lead"
+        client_owner = client_name
 
     # Helper to resolve toptal owner
     toptal_owner = None
@@ -693,21 +827,33 @@ def build_slide15_model(baseline: StartupKitBaseline) -> Slide15Model:
     if not toptal_owner:
         toptal_owner = "Delivery Manager"
 
-    due_schedule = ["Sprint 1 Day 1", "Week 1", "Week 2", "Prior to Sprint 2"]
+    # Programmatic sprint-cadence fallback is strictly gated behind is_programmatic.
+    # Non-programmatic (Fixed-Bid, T&M) engagements use stated deadlines or TBD.
+    due_schedule = ["Sprint 1 Day 1", "Week 1", "Week 2", "Prior to Sprint 2"] if is_programmatic else []
     due_idx = 0
+
+    def _resolve_due(text: str) -> Tuple[str, str]:
+        nonlocal due_idx
+        stated = _extract_stated_due(text)
+        if stated:
+            return stated, "extracted"
+        if is_programmatic and due_schedule:
+            val = due_schedule[due_idx % len(due_schedule)]
+            due_idx += 1
+            return val, "synthetic_default"
+        return "TBD", "tbd"
 
     # 1. Customer obligations
     if baseline.sow_interpretation and baseline.sow_interpretation.customer_obligations:
         for ob in baseline.sow_interpretation.customer_obligations:
             clean_ob = ob.strip()
             if clean_ob and clean_ob != "[CONFIRMATION REQUIRED]" and not COMMERCIAL_EXCLUSION_REGEX.search(clean_ob):
-                due_val = due_schedule[due_idx % len(due_schedule)]
-                due_idx += 1
+                due_val, due_source = _resolve_due(clean_ob)
                 candidates.append(
-                    NextStepItem(owner=client_owner, action=clean_ob, due=due_val, due_source="synthetic_default")
+                    NextStepItem(owner=client_owner, action=clean_ob, due=due_val, due_source=due_source)
                 )
 
-    # 2. Open dependencies & assumptions (prefer real required_validation_date over round-robin default)
+    # 2. Open dependencies & assumptions (prefer real required_validation_date, then stated deadline)
     if baseline.dependencies_assumptions:
         for da in baseline.dependencies_assumptions:
             if (da.status or "").lower() in ("open", "unresolved", "active"):
@@ -718,30 +864,30 @@ def build_slide15_model(baseline: StartupKitBaseline) -> Slide15Model:
                     due_val = str(da.required_validation_date)
                     due_source = "extracted"
                 else:
-                    due_val = due_schedule[due_idx % len(due_schedule)]
-                    due_idx += 1
-                    due_source = "synthetic_default"
+                    due_val, due_source = _resolve_due(da.description or "")
                 candidates.append(
                     NextStepItem(owner=owner, action=da.description, due=due_val, due_source=due_source)
                 )
 
     # 3. Unassigned role placeholders
+    placeholder_due, placeholder_source = (
+        ("Sprint 1 Day 1", "synthetic_default") if is_programmatic else ("TBD", "tbd")
+    )
     if baseline.charter:
         if baseline.charter.delivery_manager == "[UNASSIGNED - TO BE CONFIRMED]":
-            candidates.append(NextStepItem(owner=toptal_owner, action="Confirm Delivery Manager role assignment", due="Sprint 1 Day 1", due_source="synthetic_default"))
+            candidates.append(NextStepItem(owner=toptal_owner, action="Confirm Delivery Manager role assignment", due=placeholder_due, due_source=placeholder_source))
         if baseline.charter.talent_pm == "[UNASSIGNED - TO BE CONFIRMED]":
-            candidates.append(NextStepItem(owner=toptal_owner, action="Confirm Talent PM role assignment", due="Sprint 1 Day 1", due_source="synthetic_default"))
+            candidates.append(NextStepItem(owner=toptal_owner, action="Confirm Talent PM role assignment", due=placeholder_due, due_source=placeholder_source))
         if baseline.charter.pmo_lead == "[UNASSIGNED - TO BE CONFIRMED]":
-            candidates.append(NextStepItem(owner=toptal_owner, action="Confirm PMO Lead role assignment", due="Sprint 1 Day 1", due_source="synthetic_default"))
+            candidates.append(NextStepItem(owner=toptal_owner, action="Confirm PMO Lead role assignment", due=placeholder_due, due_source=placeholder_source))
 
     # 4. Open contract ambiguities
     if baseline.sow_interpretation and baseline.sow_interpretation.ambiguity_notes:
         for amb in baseline.sow_interpretation.ambiguity_notes:
             if amb.strip() and amb.strip() != "[CONFIRMATION REQUIRED]" and not COMMERCIAL_EXCLUSION_REGEX.search(amb):
-                due_val = due_schedule[due_idx % len(due_schedule)]
-                due_idx += 1
+                due_val, due_source = _resolve_due(amb.strip())
                 candidates.append(
-                    NextStepItem(owner=client_owner, action=f"Clarify ambiguity: {amb.strip()}", due=due_val, due_source="synthetic_default")
+                    NextStepItem(owner=client_owner, action=f"Clarify ambiguity: {amb.strip()}", due=due_val, due_source=due_source)
                 )
 
     # Zero-fabrication fallback if all candidates were scrubbed

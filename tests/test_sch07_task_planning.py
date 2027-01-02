@@ -215,8 +215,8 @@ def test_convergence_exhaustion_raises_actionable_error_without_fallback(tmp_pat
     always_too_long = DeliverableTaskPlan(
         deliverable_id="DEL-01",
         tasks=[
-            PlannedTask(task_id="T1", name="Workshop", owner_role="Consultant", depends_on=[], duration_p50_days=3.0, duration_p80_days=4.0),
-            PlannedTask(task_id="T2", name="Synthesis", owner_role="Consultant", depends_on=["T1"], duration_p50_days=3.0, duration_p80_days=4.0),
+            PlannedTask(task_id="T1", name="Workshop", owner_role="Talent PM", depends_on=[], duration_p50_days=3.0, duration_p80_days=4.0),
+            PlannedTask(task_id="T2", name="Synthesis", owner_role="Delivery Manager", depends_on=["T1"], duration_p50_days=3.0, duration_p80_days=4.0),
         ],
     )
     client = MockLLMClient()

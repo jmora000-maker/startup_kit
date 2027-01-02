@@ -337,13 +337,8 @@ def test_htl_118_comprehensive_regression(tmp_path: Path):
     assert "Not-to-Exceed" not in t1_map["Delivery Model & Service Boundaries"].excluded_scope
     assert "NTE" not in t1_map["Delivery Model & Service Boundaries"].excluded_scope
 
-    # Row 6
-    assert "Invoicing is based on contracted flat weekly retainer fees" in t1_map["Commercial Controls & Governance"].authorized_work
-    assert "Scope shift requiring team composition or capacity adjustment" in t1_map["Commercial Controls & Governance"].authorized_work
-    assert "Unapproved team capacity expansion" in t1_map["Commercial Controls & Governance"].excluded_scope
-    assert "timesheets" not in t1_map["Commercial Controls & Governance"].authorized_work.lower()
-    assert "effort burn" not in t1_map["Commercial Controls & Governance"].authorized_work.lower()
-    assert "NTE ceiling" not in t1_map["Commercial Controls & Governance"].excluded_scope
+    # Row 6 removed from talent-facing output (Prompt C / Bug 7)
+    assert "Commercial Controls & Governance" not in t1_map
 
     # 3. Fact Review Milestones & Deliverable Phase relabeling
     cats = build_fact_categories(baseline)

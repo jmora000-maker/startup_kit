@@ -587,7 +587,7 @@ def check_client_next_steps_owners(
 
     client_name = _client_display_name(baseline)
     allowed_owners: Set[str] = {
-        _norm(f"{client_name} Lead"),
+        _norm(client_name),
         _norm("Delivery Manager"),
         _norm("PMO Lead"),
     }

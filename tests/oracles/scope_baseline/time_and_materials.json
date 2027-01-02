@@ -29,11 +29,6 @@
       "dimension": "Operating Assumptions & Dependencies",
       "authorized_work": "• DEP-01 (Dependency): Client cloud VPC access and IAM roles [Impact: Deployment delayed; milestone gate blocked]\n• Client Obligation: Provide cloud credentials within 3 business days of kickoff",
       "excluded_scope": "Absorbing project delays caused by unfulfilled client prerequisites or third-party blockers without schedule or commercial adjustment."
-    },
-    {
-      "dimension": "Commercial Controls & Governance",
-      "authorized_work": "Governance Tier: Partnered. Only authorized project scope is permitted. Billing is based on approved timesheets and authorized effort burn. Change trigger: Scope addition or budget variance > 10%.",
-      "excluded_scope": "Effort burn exceeding contractual NTE ceiling, work on unauthorized tasks or out-of-scope work packages, or unbudgeted staffing additions without written approval."
     }
   ],
   "table2_change_matrix": [
@@ -62,38 +57,7 @@
       "commercial_impact": "Hours burn redirected to secondary productive tasks to protect investment; schedule timeline adjusted without unapproved budget burn."
     }
   ],
-  "table3_decision_rules": [
-    {
-      "control_dimension": "Deliverable Boundary",
-      "governing_rule": "Work is guided by prioritized deliverable plans and authorized work packages aligned with overall SOW objectives.",
-      "boundary_violation_trigger": "Direction to execute tasks that do not align with SOW objectives or lack documented client acceptance criteria.",
-      "commercial_control_route": "Talent PM pauses task execution until Client Lead clarifies criteria and priority."
-    },
-    {
-      "control_dimension": "Domain & Application Scope",
-      "governing_rule": "Activities focus on contracted target architectures, source repositories, and deployment environments.",
-      "boundary_violation_trigger": "Introduction of complex out-of-scope technology stacks that dilute delivery capacity or derail scheduled milestones.",
-      "commercial_control_route": "Talent PM triggers scope review; Delivery Manager and PMO Lead assess capacity impact and align with client on trade-offs or NTE increase."
-    },
-    {
-      "control_dimension": "Service Depth & Delivery Boundaries",
-      "governing_rule": "Team provides technical execution, domain assessment, and delivery advisory within authorized weekly capacity.",
-      "boundary_violation_trigger": "Requests for round-the-clock incident management or unbudgeted off-hours standby.",
-      "commercial_control_route": "Delivery Manager enforces standard working hours policy and proposes formal on-call rate structure if required."
-    },
-    {
-      "control_dimension": "Effort Burn & NTE Ceilings",
-      "governing_rule": "Weekly hours are capped at contracted allocations; total spend is strictly bounded by contractual NTE ceiling.",
-      "boundary_violation_trigger": "Budget burn rate exceeding authorized weekly cap",
-      "commercial_control_route": "PMO Lead delivers periodic burn forecast and submits formal NTE Increase Amendment prior to budget exhaustion."
-    },
-    {
-      "control_dimension": "Core Dependency Health",
-      "governing_rule": "Team requires timely unblocking and environment availability to maintain productive delivery progress and burn efficiency.",
-      "boundary_violation_trigger": "External blocker halts active delivery tasks with no immediate secondary work packages available.",
-      "commercial_control_route": "Talent PM pivots team to unblocked work; Delivery Manager and PMO Lead initiate stand-down or capacity throttle if blocker persists beyond agreed turnaround window."
-    }
-  ],
+  "table3_decision_rules": [],
   "table4_classification_guide": [
     {
       "classification": "Clarification",
@@ -128,16 +92,10 @@
       "resolution_and_governance": "Classified as Clarification. Talent PM leads task clarification and updates acceptance criteria (Delivery Manager supporting); executed within standard weekly capacity."
     },
     {
-      "classification": "Reprioritization",
-      "scenario_description": "The client requests deferring lower-priority tasks within 'Architecture Blueprint' to expedite a higher-priority work item of equivalent effort in the upcoming delivery cycle.",
-      "analysis": "Total estimated effort and weekly team capacity remain balanced, shifting focus without increasing overall effort burn.",
-      "resolution_and_governance": "Classified as Reprioritization. Talent PM leads task resequencing with Client Lead; Delivery Manager confirms burn rate stays within weekly hours cap."
-    },
-    {
       "classification": "Expansion",
-      "scenario_description": "The client requests spinning up an additional work stream to build 'Legacy on-premise database remediation', which will cause total project spend to exceed the contractual NTE ceiling.",
-      "analysis": "Adding new functional scope and dedicated engineering capacity represents a material scope expansion beyond the authorized NTE budget envelope.",
-      "resolution_and_governance": "Classified as Expansion. Talent PM triggers event; Delivery Manager and PMO Lead prepare forecast impact assessment and route Work Authorization / NTE ceiling increase for client executive execution."
+      "scenario_description": "The client requests spinning up an additional work stream to build 'Legacy on-premise database remediation'.",
+      "analysis": "Adding new functional scope.",
+      "resolution_and_governance": "Classified as Expansion. Talent PM triggers event, Delivery Manager, PMO Lead prepare forecast impact assessment."
     },
     {
       "classification": "Dependency Impact",

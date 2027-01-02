@@ -34,7 +34,7 @@ class ScopeBaselineResult:
     file_path: Path
     variant: str
     project_name: str
-    tables_count: int = 5
+    tables_count: int = 4
     examples_count: int = 4
 
 
@@ -79,7 +79,7 @@ def export_scope_baseline(
         file_path=saved_path,
         variant=doc_model.contract_variant,
         project_name=doc_model.project_name,
-        tables_count=5,
+        tables_count=4,
         examples_count=len(doc_model.table5_examples),
     )
 

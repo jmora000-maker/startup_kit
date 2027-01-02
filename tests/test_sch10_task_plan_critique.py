@@ -466,7 +466,7 @@ def test_critique_exhausted_reaches_schedule_artifact_notes(tmp_path: Path):
             PlannedTask(
                 task_id="T1",
                 name="Do work",
-                owner_role="Consultant",
+                owner_role="Talent PM",
                 depends_on=[],
                 duration_p50_days=1.0,
                 duration_p80_days=1.5,
@@ -475,7 +475,7 @@ def test_critique_exhausted_reaches_schedule_artifact_notes(tmp_path: Path):
             PlannedTask(
                 task_id="T2",
                 name="Run unit tests",
-                owner_role="Developer",
+                owner_role="Delivery Manager",
                 depends_on=["T1"],
                 duration_p50_days=1.0,
                 duration_p80_days=1.5,

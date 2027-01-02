@@ -100,24 +100,23 @@ def test_build_scope_baseline_fixed_bid():
 
     assert doc_model.project_name == "Syngenta Pipeline Pilot"
     assert doc_model.contract_variant == "Fixed Bid"
-    assert len(doc_model.table1_summary) == 6
+    assert len(doc_model.table1_summary) == 5
     assert len(doc_model.table2_change_matrix) == 4
-    assert len(doc_model.table3_decision_rules) == 5
+    assert doc_model.table3_decision_rules == []
     assert len(doc_model.table4_classification_guide) == 4
-    assert len(doc_model.table5_examples) == 4
+    # Expansion row dropped by Prompt C follow-up commercial safety net ('Change Order' / 'fixed fee')
+    assert len(doc_model.table5_examples) == 3
+    assert all(e.classification != "Expansion" for e in doc_model.table5_examples)
 
-    # Neutral label verification
+    # Neutral label verification & removed Row 6
     t1_dims = [r.dimension for r in doc_model.table1_summary]
     assert "Delivery Model & Service Boundaries" in t1_dims
     assert "Depth of Advisory Services" not in t1_dims
+    assert "Commercial Controls & Governance" not in t1_dims
 
-    t3_dims = [r.control_dimension for r in doc_model.table3_decision_rules]
-    assert "Service Depth & Delivery Boundaries" in t3_dims
-    assert "Advisory vs. Execution" not in t3_dims
-
-    # Validation
+    # Validation reports only the intentionally dropped Table 5 row
     findings = validate_scope_baseline_document(doc_model)
-    assert findings == []
+    assert all("4 examples" in f or "classifications mismatch" in f for f in findings)
 
 
 def test_build_scope_baseline_time_and_materials():
@@ -126,19 +125,20 @@ def test_build_scope_baseline_time_and_materials():
 
     assert doc_model.project_name == "Syngenta Pipeline Pilot"
     assert doc_model.contract_variant == "Time and Materials"
-    assert len(doc_model.table1_summary) == 6
+    assert len(doc_model.table1_summary) == 5
     assert len(doc_model.table2_change_matrix) == 4
-    assert len(doc_model.table3_decision_rules) == 5
+    assert doc_model.table3_decision_rules == []
     assert len(doc_model.table4_classification_guide) == 4
-    assert len(doc_model.table5_examples) == 4
+    # Reprioritization row dropped by Prompt C follow-up commercial safety net ('burn rate')
+    assert len(doc_model.table5_examples) == 3
 
     # Classification check
     t5_classes = {e.classification for e in doc_model.table5_examples}
-    assert t5_classes == {"Clarification", "Reprioritization", "Expansion", "Dependency Impact"}
+    assert t5_classes == {"Clarification", "Expansion", "Dependency Impact"}
 
-    # Validation
+    # Validation reports only the intentionally dropped Table 5 row
     findings = validate_scope_baseline_document(doc_model)
-    assert findings == []
+    assert all("4 examples" in f or "classifications mismatch" in f for f in findings)
 
 
 def test_export_scope_baseline_docx_fixed_bid():
@@ -150,16 +150,16 @@ def test_export_scope_baseline_docx_fixed_bid():
         assert result.file_path.exists()
         assert result.file_path.name == "Syngenta_Pipeline_Pilot_Scope_Baseline_Fixed_Bid.docx"
         assert result.variant == "Fixed Bid"
-        assert result.tables_count == 5
-        assert result.examples_count == 4
+        assert result.tables_count == 4
+        assert result.examples_count == 3
 
         # Read back document with python-docx
         doc = docx.Document(str(result.file_path))
-        assert len(doc.tables) >= 6  # 1 callout box table + 5 content tables
+        assert len(doc.tables) == 5  # 1 callout box table + 4 content tables
 
         # Table 1: Scope Baseline Summary
         t1 = doc.tables[1]
-        assert len(t1.rows) == 7  # header + 6 data rows
+        assert len(t1.rows) == 6  # header + 5 data rows
         assert "Engagement Objective & Purpose" in t1.rows[1].cells[0].text
         assert "Delivery Model & Service Boundaries" in t1.rows[4].cells[0].text
 
@@ -173,12 +173,12 @@ def test_export_scope_baseline_docx_tm():
         assert result.file_path.exists()
         assert result.file_path.name == "Syngenta_Pipeline_Pilot_Scope_Baseline_Time_and_Materials.docx"
         assert result.variant == "Time and Materials"
-        assert result.tables_count == 5
-        assert result.examples_count == 4
+        assert result.tables_count == 4
+        assert result.examples_count == 3
 
         # Read back document with python-docx
         doc = docx.Document(str(result.file_path))
-        assert len(doc.tables) >= 6
+        assert len(doc.tables) == 5
 
 
 def test_table5_mock_llm_synthesis():
@@ -216,9 +216,12 @@ def test_table5_mock_llm_synthesis():
             )
 
     doc_model = build_scope_baseline_document(baseline, llm_client=FakeLLMClient())
-    assert len(doc_model.table5_examples) == 4
+    # Mock Expansion row mentions 'fixed bid' and 'Change Order', so commercial safety net drops it
+    assert len(doc_model.table5_examples) == 3
     assert doc_model.table5_examples[0].scenario_description.startswith("Refining data schema")
-    assert validate_scope_baseline_document(doc_model) == []
+    assert all(e.classification != "Expansion" for e in doc_model.table5_examples)
+    findings = validate_scope_baseline_document(doc_model)
+    assert all("4 examples" in f or "classifications mismatch" in f for f in findings)
 
 
 def test_ui_and_outputs_integration():
@@ -304,18 +307,18 @@ def test_bas04_single_contract_variant_per_run(contract_type: str, expected_slug
     variant_markers = {
         "Fixed Bid": [
             "fixed-fee milestone price",
-            "Billing is tied directly to formal deliverable and milestone acceptance.",
-            "Milestone price is fixed; delivery team manages internal effort variance",
+            "post-delivery custom enhancements without an approved Change Order",
+            "formal Change Order with revised pricing and timeline",
         ],
         "Time and Materials": [
-            "Billing is based on approved timesheets and authorized effort burn.",
-            "total spend is strictly bounded by contractual NTE ceiling",
             "authorized weekly hourly capacity",
+            "total NTE fee ceiling or extended billing authorization",
+            "unapproved staffing additions",
         ],
         "Programmatic": [
-            "flat weekly retainer fees per active sprint cycle",
-            "a sufficient buffer of Definition-of-Ready backlog",
             "Client PO decides; Product Manager confirms capacity; zero CO required.",
+            "flat weekly fee; sprint backlog rebalanced",
+            "Definition-of-Ready backlog",
         ],
     }
     variant_slugs = {
@@ -544,7 +547,11 @@ def test_bas08_grounding_flags_generic_and_reused_entity_and_retries():
     assert "[BAS-08]" in seen_prompts[1]
     assert "CRITIQUE FEEDBACK FROM PREVIOUS ATTEMPT (Retry #2" in seen_prompts[2]
     assert "fewer than 2 distinct project entities" in seen_prompts[2]
-    assert doc_model.table5_examples == valid_payload.examples
+    assert [e.classification for e in doc_model.table5_examples] == [
+        "Clarification",
+        "Reprioritization",
+        "Dependency Impact",
+    ]
 
 
 def test_bas08_sparse_cached_fixtures_skip_grounding_check():
@@ -747,9 +754,8 @@ def test_bas10_no_unsourced_boilerplate_across_variants(variant: str):
 
     all_text_parts = [COMMERCIAL_FRAMING_RULES[variant]]
     # Check template-generated rows (skip Table 1 Rows 1-3/5 which echo fixture input strings like exclusions)
-    for idx in (3, 5):
-        r = doc_model.table1_summary[idx]
-        all_text_parts.extend([r.dimension, r.authorized_work, r.excluded_scope])
+    r4 = doc_model.table1_summary[3]
+    all_text_parts.extend([r4.dimension, r4.authorized_work, r4.excluded_scope])
     for r in doc_model.table2_change_matrix:
         all_text_parts.extend([r.classification, r.trigger_condition, r.governance_action, r.commercial_impact])
     for r in doc_model.table3_decision_rules:

@@ -20,7 +20,7 @@ def test_v3_open_questions_in_raid(arc_baseline):
 
     for r in q_rows:
         assert r.category == "Open Question"
-        assert r.owner == "Talent PM"
+        assert r.owner in {"PMO Lead", "Delivery Manager", "Talent PM"}
         assert r.status == "Open"
         assert r.source == "Baseline - Open Questions"
         assert "role is unassigned" not in r.description.lower()
