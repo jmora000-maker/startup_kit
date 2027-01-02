@@ -2,6 +2,7 @@
 
 from datetime import date
 from src.generators.pmo_workbook.builder import build_workbook_model
+from src.generators.pmo_workbook.task_planning import UNASSIGNED_OWNER_PLACEHOLDER
 
 
 def test_v3_acceptance_review_comm_routing(arc_baseline):
@@ -21,4 +22,4 @@ def test_v3_acceptance_review_comm_routing(arc_baseline):
         assert "Milestone Acceptance Review" in review_task.name
         assert review_task.source == "Baseline - Communications Plan"
         assert review_task.source_id == "COM-06"
-        assert review_task.owner == "Delivery Manager"
+        assert review_task.owner == UNASSIGNED_OWNER_PLACEHOLDER

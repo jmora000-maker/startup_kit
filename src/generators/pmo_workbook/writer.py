@@ -581,6 +581,10 @@ def _write_wbs_sheet(wb: Workbook, model: WorkbookModel):
         if w.level == 3 and w.deliverable_id and w.deliverable_id in model.flagged_evidence_deliverables:
             ws.cell(row=r, column=18).fill = FILL_WARNING
 
+        # Owner warning fill (matches RAID Log col 10 / Questions Log col 9)
+        if w.owner == "[UNASSIGNED - TO BE CONFIRMED]" or "[UNASSIGNED" in w.owner.upper():
+            ws.cell(row=r, column=10).fill = FILL_WARNING
+
         # Outline level
         if w.outline_level > 0:
             ws.row_dimensions[r].outline_level = w.outline_level

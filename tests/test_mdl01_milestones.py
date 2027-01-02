@@ -157,7 +157,7 @@ def test_builder_zero_milestones_binds_del18_to_jan_15_2027_with_sch07():
             PlannedTask(
                 task_id="T1",
                 name="Draft timeline and staffing model",
-                owner_role="Delivery Manager",
+                owner_role="Talent PM",
                 duration_p50_days=3.0,
                 duration_p80_days=4.0,
             ),

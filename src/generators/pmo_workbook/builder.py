@@ -75,6 +75,7 @@ from src.generators.pmo_workbook.task_planning import (
     RiskLevel,
     TaskPlanEscalation,
     TaskPlanningError,
+    UNASSIGNED_OWNER_PLACEHOLDER,
     build_staffed_roster,
     plan_deliverable_tasks,
     rollup_milestone_risk,
@@ -1506,7 +1507,7 @@ def build_workbook_model(
                         deliverable_id="",
                         source_id="",
                         sow_stories="",
-                        owner="Talent PM",  # v3 A5: role owner
+                        owner=UNASSIGNED_OWNER_PLACEHOLDER,  # No task-level owner assignment at Startup Kit time
                         planned_start=prereq_start,
                         planned_finish=prereq_finish,
                         milestone_date=None,
@@ -1706,7 +1707,7 @@ def build_workbook_model(
                             deliverable_id=d.id,
                             source_id="",
                             sow_stories=d_sow_stories_str,
-                            owner=clean_text_v2(st.task.owner_role) or "Talent PM",
+                            owner=UNASSIGNED_OWNER_PLACEHOLDER,  # Override LLM owner_role: no task owners assigned at Startup Kit time
                             planned_start=st.planned_start,
                             planned_finish=st.planned_finish,
                             milestone_date=None,
@@ -1794,16 +1795,16 @@ def build_workbook_model(
 
                 # Assemble acceptance evidence (v3 A1, v5 A26)
                 ev_task_note = "Evidence not defined in baseline - agree with the client" if is_missing_ev else None
-                task_rows_to_add.append(("Assemble acceptance evidence", "Talent PM", "PM Best Practice", "", ev_text, "", ev_task_note, ""))
+                task_rows_to_add.append(("Assemble acceptance evidence", UNASSIGNED_OWNER_PLACEHOLDER, "PM Best Practice", "", ev_text, "", ev_task_note, ""))
 
                 # Internal quality review against acceptance criteria (v3 A1)
-                task_rows_to_add.append(("Internal quality review against acceptance criteria", "Talent PM", "PM Best Practice", "", "", "", None, ""))
+                task_rows_to_add.append(("Internal quality review against acceptance criteria", UNASSIGNED_OWNER_PLACEHOLDER, "PM Best Practice", "", "", "", None, ""))
 
                 # Per-deliverable acceptance mode only
                 if acceptance_mode == "per-deliverable":
-                    task_rows_to_add.append(("Submit for client review", "Delivery Manager", "PM Best Practice", "", "", "", None, ""))
-                    task_rows_to_add.append(("Address client feedback and rework", "Talent PM", "PM Best Practice", "", "", "", None, ""))
-                    task_rows_to_add.append(("Obtain written client acceptance", "Delivery Manager", "PM Best Practice", "", "", "", None, ""))
+                    task_rows_to_add.append(("Submit for client review", UNASSIGNED_OWNER_PLACEHOLDER, "PM Best Practice", "", "", "", None, ""))
+                    task_rows_to_add.append(("Address client feedback and rework", UNASSIGNED_OWNER_PLACEHOLDER, "PM Best Practice", "", "", "", None, ""))
+                    task_rows_to_add.append(("Obtain written client acceptance", UNASSIGNED_OWNER_PLACEHOLDER, "PM Best Practice", "", "", "", None, ""))
 
                 prev_task_wbs = ""
                 for t_idx, (t_name, t_owner, t_src, t_src_id, t_crit, t_mb, t_note, t_sow_stories) in enumerate(task_rows_to_add, 1):
@@ -1827,7 +1828,7 @@ def build_workbook_model(
                         deliverable_id=d.id,
                         source_id=t_src_id,
                         sow_stories=t_sow_stories,
-                        owner=t_owner,
+                        owner=UNASSIGNED_OWNER_PLACEHOLDER,
                         planned_start=deliv_start,
                         planned_finish=deliv_finish,
                         milestone_date=None,
@@ -1966,7 +1967,7 @@ def build_workbook_model(
                         deliverable_id="",
                         source_id=owp.id,
                         sow_stories=owp_sow_str,
-                        owner=owp_owner,
+                        owner=UNASSIGNED_OWNER_PLACEHOLDER,
                         planned_start=deliv_start,
                         planned_finish=deliv_finish,
                         milestone_date=None,
@@ -2015,25 +2016,25 @@ def build_workbook_model(
             accept_tasks: List[Tuple[str, str, str, str]] = []
 
             if acceptance_mode == "milestone-level":
-                accept_tasks.append(("Prepare milestone acceptance package and evidence", "Talent PM", "PM Best Practice", ""))
-                accept_tasks.append(("Support client user acceptance testing", "Delivery Manager", "PM Best Practice", ""))
+                accept_tasks.append(("Prepare milestone acceptance package and evidence", UNASSIGNED_OWNER_PLACEHOLDER, "PM Best Practice", ""))
+                accept_tasks.append(("Support client user acceptance testing", UNASSIGNED_OWNER_PLACEHOLDER, "PM Best Practice", ""))
                 
                 # Review task (v3 A6, WBS-05)
                 if per_ms_comm_item:
                     t_name = clean_text_v2(per_ms_comm_item.name)
-                    accept_tasks.append((t_name, "Delivery Manager", "Baseline - Communications Plan", per_ms_comm_item.id or ""))
+                    accept_tasks.append((t_name, UNASSIGNED_OWNER_PLACEHOLDER, "Baseline - Communications Plan", per_ms_comm_item.id or ""))
                 else:
-                    accept_tasks.append(("Hold milestone acceptance review with client approvers", "Delivery Manager", "PM Best Practice", ""))
+                    accept_tasks.append(("Hold milestone acceptance review with client approvers", UNASSIGNED_OWNER_PLACEHOLDER, "PM Best Practice", ""))
                 
-                accept_tasks.append(("Triage and address client review feedback", "Talent PM", "PM Best Practice", ""))
-                accept_tasks.append(("Obtain formal milestone acceptance and sign-off", "Delivery Manager", "PM Best Practice", ""))
-                accept_tasks.append(("Update schedule and RAID Log after acceptance", "Delivery Manager", "PM Best Practice", ""))
+                accept_tasks.append(("Triage and address client review feedback", UNASSIGNED_OWNER_PLACEHOLDER, "PM Best Practice", ""))
+                accept_tasks.append(("Obtain formal milestone acceptance and sign-off", UNASSIGNED_OWNER_PLACEHOLDER, "PM Best Practice", ""))
+                accept_tasks.append(("Update schedule and RAID Log after acceptance", UNASSIGNED_OWNER_PLACEHOLDER, "PM Best Practice", ""))
             else:
                 # Per-deliverable mode
                 if has_uat:
-                    accept_tasks.append((f"Support client UAT for {m.id}", "Delivery Manager", "PM Best Practice", ""))
-                accept_tasks.append((f"Confirm all {m.id} deliverables are accepted", "Delivery Manager", "PM Best Practice", ""))
-                accept_tasks.append(("Update schedule and RAID Log after acceptance", "Delivery Manager", "PM Best Practice", ""))
+                    accept_tasks.append((f"Support client UAT for {m.id}", UNASSIGNED_OWNER_PLACEHOLDER, "PM Best Practice", ""))
+                accept_tasks.append((f"Confirm all {m.id} deliverables are accepted", UNASSIGNED_OWNER_PLACEHOLDER, "PM Best Practice", ""))
+                accept_tasks.append(("Update schedule and RAID Log after acceptance", UNASSIGNED_OWNER_PLACEHOLDER, "PM Best Practice", ""))
 
             deliv_pkg_deps_str = ", ".join(deliverable_package_wbs_codes)
 
@@ -2057,7 +2058,7 @@ def build_workbook_model(
                     deliverable_id="",
                     source_id=a_src_id,
                     sow_stories="",
-                    owner=a_owner,  # v3 A5: role owner
+                    owner=UNASSIGNED_OWNER_PLACEHOLDER,  # No task-level owner assignment at Startup Kit time
                     planned_start=accept_start,
                     planned_finish=accept_finish,
                     milestone_date=None,

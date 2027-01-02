@@ -2,6 +2,7 @@
 
 from datetime import date
 from src.generators.pmo_workbook.builder import build_workbook_model
+from src.generators.pmo_workbook.task_planning import UNASSIGNED_OWNER_PLACEHOLDER
 
 
 def test_story_tasks_under_degenerate_backlog(arc_run3):
@@ -23,7 +24,7 @@ def test_story_tasks_under_degenerate_backlog(arc_run3):
     # Story task naming verification: '{verb} {HS-ID}'
     for st in story_tasks:
         assert st.source_id.startswith("HS-")
-        assert st.owner == "Toptal Delivery Team"
+        assert st.owner == UNASSIGNED_OWNER_PLACEHOLDER
         assert st.sow_stories == st.source_id
         assert st.source_id in st.name
 

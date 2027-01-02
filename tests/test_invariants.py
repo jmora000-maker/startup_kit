@@ -227,14 +227,14 @@ def test_inv_10_fails_on_task_name_too_long(base_artifacts, tmp_path):
     assert any(v.inv_id == "INV-10" for v in violations)
 
 
-def test_inv_11_fails_on_task_placeholder_owner(base_artifacts, tmp_path):
+def test_inv_11_fails_on_task_assigned_owner(base_artifacts, tmp_path):
     oracle = _copy_artifacts(base_artifacts, tmp_path)
     wb_file = list(tmp_path.glob("*_Project_Delivery_Workbook.xlsx"))[0]
     wb = openpyxl.load_workbook(wb_file)
     ws = wb["WBS"]
     for r in range(5, 50):
         if ws.cell(row=r, column=2).value in (4, "4"):
-            ws.cell(row=r, column=10, value="[UNASSIGNED - TO BE CONFIRMED]")
+            ws.cell(row=r, column=10, value="Delivery Manager")
             break
     wb.save(wb_file)
     violations = check_artifacts_directory(tmp_path, oracle_override=oracle)

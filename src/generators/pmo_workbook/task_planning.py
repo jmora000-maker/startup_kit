@@ -42,10 +42,18 @@ MEDIUM_RISK_MIN_DAYS = 1.0
 MEDIUM_RISK_WINDOW_FRACTION = 0.25
 
 
+UNASSIGNED_OWNER_PLACEHOLDER = "[UNASSIGNED - TO BE CONFIRMED]"
+OVERSIGHT_ONLY_ROLES: Tuple[str, ...] = (
+    "PMO Lead",
+    "Delivery Manager",
+)
 DEFAULT_STAFFED_ROSTER_ROLES: Tuple[str, ...] = (
     "PMO Lead",
     "Delivery Manager",
     "Talent PM",
+)
+DEFAULT_EXECUTION_TASK_ROSTER_ROLES: Tuple[str, ...] = tuple(
+    r for r in DEFAULT_STAFFED_ROSTER_ROLES if r not in OVERSIGHT_ONLY_ROLES
 )
 
 
@@ -54,12 +62,20 @@ def build_staffed_roster(
     *,
     allowed_roles: Optional[Sequence[str]] = None,
 ) -> Tuple[List[str], str]:
-    """Build the canonical staffed roster roles list and prompt block from baseline.charter."""
+    """Build the execution-capable staffed roster roles list and prompt block from baseline.charter.
+
+    Excludes oversight-only roles (PMO Lead, Delivery Manager) so they never own execution tasks.
+    """
+    oversight_lower = {r.lower() for r in OVERSIGHT_ONLY_ROLES}
     if allowed_roles is not None:
-        cleaned = [r.strip() for r in allowed_roles if r and r.strip()]
-        roles = cleaned or list(DEFAULT_STAFFED_ROSTER_ROLES)
+        cleaned = [
+            r.strip()
+            for r in allowed_roles
+            if r and r.strip() and r.strip().lower() not in oversight_lower
+        ]
+        roles = cleaned or list(DEFAULT_EXECUTION_TASK_ROSTER_ROLES)
     else:
-        roles = list(DEFAULT_STAFFED_ROSTER_ROLES)
+        roles = list(DEFAULT_EXECUTION_TASK_ROSTER_ROLES)
 
     role_attr_map = {
         "pmo lead": "pmo_lead",
@@ -92,8 +108,10 @@ class PlannedTask(BaseModel):
     )
     owner_role: str = Field(
         description=(
-            "Delivery role responsible — MUST be one of the staffed roles listed in the prompt "
-            "(e.g. 'PMO Lead', 'Delivery Manager', 'Talent PM'). Never invent specialist titles not on the staffed roster."
+            "Execution-capable staffed role responsible for performing this task "
+            "(e.g. 'Talent PM'), or '[UNASSIGNED - TO BE CONFIRMED]' if no execution-capable "
+            "staffed role fits. Never assign oversight-only roles ('PMO Lead', 'Delivery Manager') "
+            "or invent specialist titles not on the staffed execution roster."
         )
     )
     depends_on: List[str] = Field(
@@ -318,7 +336,7 @@ CRITICAL RULES:
 - NEVER include or invent calendar dates — dates are computed deterministically from your durations and dependencies.
 - Tailor every task name specifically to the deliverable's actual nature (e.g., discovery/strategy workshop, architecture design, legal/risk document, software build, integration, testing/UAT). Do NOT emit generic SDLC boilerplate like "unit test" or "demo" for non-software documents.
 - NEVER include the client review, acceptance, or sign-off period as a task inside the plan — the client review window is a downstream activity that runs AFTER submission. The plan must cover ONLY the work required to produce, internally verify, and submit the deliverable for review (do NOT count client review/acceptance days inside your P50/P80 critical path).
-- Assign every task's `owner_role` STRICTLY to one of the staffed roster roles provided in the prompt (e.g., PMO Lead, Delivery Manager, Talent PM). NEVER invent specialist titles that are not on the staffed roster.
+- Assign every task's `owner_role` STRICTLY to one of the execution-capable staffed roster roles provided in the prompt (e.g., 'Talent PM'), or to `[UNASSIGNED - TO BE CONFIRMED]` if no execution-capable staffed role fits the task. NEVER assign oversight-only roles ('PMO Lead', 'Delivery Manager') to execution tasks, and NEVER invent specialist titles that are not on the staffed roster.
 - Respect the fixed working-day window: the P50 critical path (longest dependency chain using duration_p50_days) MUST fit within the available working days. Parallelize genuinely independent tasks when appropriate.
 - `depends_on` must be a valid acyclic DAG referencing only task_id values present in your `tasks` list.
 - For every task, `duration_p80_days >= duration_p50_days > 0`."""
@@ -340,8 +358,9 @@ MILESTONE CONTEXT:
 - Milestone Description: {milestone_description}
 - Fixed Deliverable Window: {window_start} to {window_finish} ({available_days} working days available, Mon-Fri)
 
-STAFFED ROSTER (ONLY allowed `owner_role` values):
+STAFFED ROSTER (ONLY allowed `owner_role` values for execution tasks; oversight-only roles PMO Lead and Delivery Manager are excluded):
 {staffed_roster_block}
+- {unassigned_placeholder} (use when no execution-capable staffed role above fits)
 
 LINKED WORK PACKAGES / SOW ITEMS:
 {context_block}
@@ -354,7 +373,7 @@ REQUIREMENTS:
 5. Provide realistic `duration_p50_days` (median) and `duration_p80_days` (conservative, >= p50) in working days (fractions like 0.5 are allowed for tight windows).
 6. Ensure the P50 critical path fits within {available_days:.1f} working days.
 7. Include a brief 1-sentence `rationale` on each task explaining why it is needed or how the duration was estimated.
-8. Set every task's `owner_role` to an exact role name from the STAFFED ROSTER above ({allowed_roles_str}). Do NOT invent other titles."""
+8. Set every task's `owner_role` to an exact role name from the STAFFED ROSTER above ({allowed_roles_str}), or to "{unassigned_placeholder}" if no execution-capable staffed role fits. NEVER assign oversight-only roles (PMO Lead, Delivery Manager) or invent other titles."""
 
 
 def working_days_between(start: date, end: date) -> List[date]:
@@ -501,22 +520,40 @@ def find_owner_role_violations(
     plan: DeliverableTaskPlan,
     allowed_owner_roles: Optional[Sequence[str]],
 ) -> List[str]:
-    """Flag any task whose owner_role is not in the actual staffed roster."""
+    """Flag any task whose owner_role is oversight-only or not in the execution-capable staffed roster.
+
+    The canonical unassigned placeholder ('[UNASSIGNED - TO BE CONFIRMED]') is explicitly allowed
+    as the escape hatch when no execution-capable staffed role fits a task.
+    """
     if not allowed_owner_roles:
         return []
-    allowed_list = [r.strip() for r in allowed_owner_roles if r and r.strip()]
+    oversight_lower = {r.lower() for r in OVERSIGHT_ONLY_ROLES}
+    allowed_list = [
+        r.strip()
+        for r in allowed_owner_roles
+        if r and r.strip() and r.strip().lower() not in oversight_lower
+    ]
     if not allowed_list:
         return []
     allowed_lower = {r.lower() for r in allowed_list}
+    allowed_lower.add(UNASSIGNED_OWNER_PLACEHOLDER.lower())
     allowed_display = ", ".join(allowed_list)
     errors: List[str] = []
     for task in plan.tasks:
         tid = (task.task_id or "").strip()
         role = (task.owner_role or "").strip()
-        if role.lower() not in allowed_lower:
+        role_l = role.lower()
+        if role_l in oversight_lower:
+            errors.append(
+                f"OWNER ROLE VIOLATION: Task '{tid}' ('{task.name}') assigns oversight-only role "
+                f"owner_role='{role}', which must never own execution tasks. Use ONLY one of: "
+                f"{allowed_display}, or '{UNASSIGNED_OWNER_PLACEHOLDER}'."
+            )
+        elif role_l not in allowed_lower:
             errors.append(
                 f"OWNER ROLE VIOLATION: Task '{tid}' ('{task.name}') assigns owner_role='{role}', "
-                f"which is not on the staffed roster. Use ONLY one of: {allowed_display}."
+                f"which is not on the execution-capable staffed roster. Use ONLY one of: "
+                f"{allowed_display}, or '{UNASSIGNED_OWNER_PLACEHOLDER}'."
             )
     return errors
 
@@ -842,6 +879,7 @@ def _build_base_prompt(
         available_days=available_days,
         staffed_roster_block=roster_block,
         allowed_roles_str=", ".join(roles_list),
+        unassigned_placeholder=UNASSIGNED_OWNER_PLACEHOLDER,
         context_block=context_block,
     )
 

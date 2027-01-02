@@ -840,10 +840,10 @@ def check_artifacts_directory(folder_path: Path, oracle_override: Optional[Dict[
                     if PLACEHOLDER_REGEX.search(name):
                         violations.append(InvariantViolation("INV-10", f"Task name contains action placeholder at row {row_idx}: '{name}'", "WBS"))
 
-                # INV-11: No generated task has placeholder owner
+                # INV-11: Every generated task has the unassigned owner placeholder (no task-level owner assignment at Startup Kit time)
                 if (level == 4 or level == "4") and name:
-                    if PLACEHOLDER_REGEX.search(owner) or owner.upper() in ["UNASSIGNED", "TBD", "[UNASSIGNED - TO BE CONFIRMED]"]:
-                        violations.append(InvariantViolation("INV-11", f"Task '{name}' has placeholder owner '{owner}' at row {row_idx}", "WBS"))
+                    if owner.strip() != "[UNASSIGNED - TO BE CONFIRMED]":
+                        violations.append(InvariantViolation("INV-11", f"Task '{name}' has assigned owner '{owner}' at row {row_idx} (expected '[UNASSIGNED - TO BE CONFIRMED]')", "WBS"))
 
                 # INV-14: Evidence flag check
                 if "may belong to" in notes_val.lower() or "evidence" in notes_val.lower():
