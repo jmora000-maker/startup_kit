@@ -1,0 +1,989 @@
+{
+  "project_name": "ARC Genomics Platform",
+  "entries_count": 43,
+  "entries": [
+    {
+      "slide": 1,
+      "shape": "Google Shape;93;p20",
+      "element": "Title",
+      "displayed_value": "Syngenta\nARC Genomics Platform Governance Kickoff",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Header table",
+          "key": "client_sponsor",
+          "field": "client_sponsor"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Header table",
+          "key": "project_name",
+          "field": "project_name"
+        }
+      ],
+      "values": [
+        "Syngenta",
+        "ARC Genomics Platform"
+      ]
+    },
+    {
+      "slide": 11,
+      "shape": "Card: Clarification",
+      "element": "Change Decision Matrix: Clarification",
+      "displayed_value": "Refining user story acceptance criteria or technical specifications in active sprint backlog. | Consumes planned weekly capacity; zero change to flat weekly fee. | Product Manager leads (DM supports if needed); logged in Decision Log.",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Scope Baseline",
+          "key": "classification_guide",
+          "field": "contract_type"
+        }
+      ],
+      "values": [
+        "Refining user story acceptance criteria or technical specifications in active sprint backlog.",
+        "Consumes planned weekly capacity; zero change to flat weekly fee.",
+        "Product Manager leads (DM supports if needed); logged in Decision Log."
+      ]
+    },
+    {
+      "slide": 11,
+      "shape": "Card: Reprioritization",
+      "element": "Change Decision Matrix: Reprioritization",
+      "displayed_value": "Client PO reprioritizes backlog, swaps stories, or resequences sprint goals. | Zero budget impact; resolved within weekly capacity without Change Order. | Client PO decides; Product Manager confirms capacity; zero CO required.",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Scope Baseline",
+          "key": "classification_guide",
+          "field": "contract_type"
+        }
+      ],
+      "values": [
+        "Client PO reprioritizes backlog, swaps stories, or resequences sprint goals.",
+        "Zero budget impact; resolved within weekly capacity without Change Order.",
+        "Client PO decides; Product Manager confirms capacity; zero CO required."
+      ]
+    },
+    {
+      "slide": 11,
+      "shape": "Card: Expansion",
+      "element": "Change Decision Matrix: Expansion",
+      "displayed_value": "Scope exceeds weekly team capacity or falls outside agreed product roadmap. | Requires SOW Amendment or additional weekly team capacity fee. | Product Manager triggers; DM & PMO Lead route team expansion / SOW update.",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Scope Baseline",
+          "key": "classification_guide",
+          "field": "contract_type"
+        }
+      ],
+      "values": [
+        "Scope exceeds weekly team capacity or falls outside agreed product roadmap.",
+        "Requires SOW Amendment or additional weekly team capacity fee.",
+        "Product Manager triggers; DM & PMO Lead route team expansion / SOW update."
+      ]
+    },
+    {
+      "slide": 11,
+      "shape": "Card: Dependency Impact",
+      "element": "Change Decision Matrix: Dependency Impact",
+      "displayed_value": "Client fails to maintain a sufficient ready backlog or delays prerequisites. | Team pivots; if idle, capacity throttled to protect commercial investment. | Product Manager triggers; DM & PMO Lead agree standby / backlog relief.",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Scope Baseline",
+          "key": "classification_guide",
+          "field": "contract_type"
+        }
+      ],
+      "values": [
+        "Client fails to maintain a sufficient ready backlog or delays prerequisites.",
+        "Team pivots; if idle, capacity throttled to protect commercial investment.",
+        "Product Manager triggers; DM & PMO Lead agree standby / backlog relief."
+      ]
+    },
+    {
+      "slide": 13,
+      "shape": "Google Shape;176;p24",
+      "element": "Why are we doing this?",
+      "displayed_value": "Build part of the ARC application and automate its QA testing so ARC can launch as one application within the client's larger genomics platform.",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Charter",
+          "key": "project_purpose",
+          "field": "project_purpose"
+        }
+      ]
+    },
+    {
+      "slide": 13,
+      "shape": "Google Shape;180;p24",
+      "element": "What problem are we solving?",
+      "displayed_value": "[To be confirmed in Engagement Overview · Define current pain points with client]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Charter",
+          "key": "problem_statement",
+          "field": "problem_statement"
+        }
+      ]
+    },
+    {
+      "slide": 13,
+      "shape": "Google Shape;184;p24",
+      "element": "What does success look like?",
+      "displayed_value": "Project success is defined by formal milestone sign-offs across all four delivery phases, sub-second search and detail API response times, and 100% passing production smoke tests with a clean 48-hour defect watch. The client receives fully tested micro-frontend and backend services integrated with Snowflake and confirmed MTA Store feature parity.",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Charter",
+          "key": "success_criteria",
+          "field": "success_criteria"
+        }
+      ]
+    },
+    {
+      "slide": 14,
+      "shape": "Google Shape;194;p25",
+      "element": "Solution Overview",
+      "displayed_value": "We deliver the scientist-facing ARC genomics application and automated QA suites in four milestones. They set up the authenticated micro-frontend shell, build FastAPI search and direct-write services on Snowflake and an interactive haplotype frontend, validate via integration, performance, and UAT.",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Charter",
+          "key": "solution_overview",
+          "field": "solution_overview"
+        }
+      ]
+    },
+    {
+      "slide": 14,
+      "shape": "WorkstreamBlock",
+      "element": "Workstream: Feature development",
+      "displayed_value": "Micro-frontend shell with global navigation, routing and remote mounting, built on the Client's design system. It includes Azure AD / MSAL authentication propagated to remotes.\nValidation scripts, results and gap log for the Client-built Snowflake data model and data governance controls.\nFastAPI faceted search, filter and detail endpoints over the Snowflake ARC tables. Long-running queries are processed asynchronously with a task queue and health checks.\nARC micro-frontend faceted search (crop, trait, marker, significance, source, haplotype type) with a paginated, sortable results table. It also includes a result detail view with interval-based visualization.\nHaplotype-type filter, result indicator, interval-based detail and variant-versus-pangenome comparison. It includes supporting search/filter endpoints and backend data access for haplotype association results.\nNomenclature service providing trait resolution, synonym lookup and unmapped-term handling, integrated with the ARC backend.\nReport confirming MTA Store feature parity and zero legacy traffic before decommission.\nTraining materials and user documentation for the ARC application.",
+      "traces": [
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "Feature development",
+          "field": "deliverables"
+        }
+      ],
+      "values": [
+        "Micro-frontend shell with global navigation, routing and remote mounting, built on the Client's design system. It includes Azure AD / MSAL authentication propagated to remotes.",
+        "Validation scripts, results and gap log for the Client-built Snowflake data model and data governance controls.",
+        "FastAPI faceted search, filter and detail endpoints over the Snowflake ARC tables. Long-running queries are processed asynchronously with a task queue and health checks.",
+        "ARC micro-frontend faceted search (crop, trait, marker, significance, source, haplotype type) with a paginated, sortable results table. It also includes a result detail view with interval-based visualization.",
+        "Haplotype-type filter, result indicator, interval-based detail and variant-versus-pangenome comparison. It includes supporting search/filter endpoints and backend data access for haplotype association results.",
+        "Nomenclature service providing trait resolution, synonym lookup and unmapped-term handling, integrated with the ARC backend.",
+        "Report confirming MTA Store feature parity and zero legacy traffic before decommission.",
+        "Training materials and user documentation for the ARC application."
+      ]
+    },
+    {
+      "slide": 14,
+      "shape": "WorkstreamBlock",
+      "element": "Workstream: Security and reliability",
+      "displayed_value": "Negative and abuse-case authentication tests plus security scanning, with results reported.\nValidation scripts, results and defect reports for PubMed/literature extraction accuracy and trait taxonomy coverage and approvals.\nIntegration, performance, security and cross-browser (Chrome and Edge) test suites covering all data flows and UI/API critical paths in staging at production-like volume. Test data, fixtures and environment support are also provided.\nUAT cycles with the Client's scientist groups with defect triage and tracking. A hardening and stabilization iteration with a full regression run closes critical and high defects before cutover.\nProduction smoke tests and post-deployment validation, including a 48-hour defect watch report.",
+      "traces": [
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "Security and reliability",
+          "field": "deliverables"
+        }
+      ],
+      "values": [
+        "Negative and abuse-case authentication tests plus security scanning, with results reported.",
+        "Validation scripts, results and defect reports for PubMed/literature extraction accuracy and trait taxonomy coverage and approvals.",
+        "Integration, performance, security and cross-browser (Chrome and Edge) test suites covering all data flows and UI/API critical paths in staging at production-like volume. Test data, fixtures and environment support are also provided.",
+        "UAT cycles with the Client's scientist groups with defect triage and tracking. A hardening and stabilization iteration with a full regression run closes critical and high defects before cutover.",
+        "Production smoke tests and post-deployment validation, including a 48-hour defect watch report."
+      ]
+    },
+    {
+      "slide": 14,
+      "shape": "WorkstreamBlock",
+      "element": "Workstream: Quality engineering and release support",
+      "displayed_value": "End-to-end automated test harness covering shell composition, navigation and authentication flows.\nAutomated pipeline quality gates and deployment smoke checks, executed against the Client-built pipeline.\nBackend integration and load test suites against the Snowflake development environment. A performance spike delivers benchmarks, query observability, p95 latency definitions and a tuning backlog.\nIntegration that writes completed OneGWAS results (variant and PHG/GATSBY) to Snowflake ARC with retryable error handling. It includes end-to-end and failure/retry tests.\nAutomated frontend unit, integration, accessibility and performance tests, backend haplotype integration tests, nomenclature service tests, and haplotype search and visualization tests, with results.",
+      "traces": [
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "Quality engineering and release support",
+          "field": "deliverables"
+        }
+      ],
+      "values": [
+        "End-to-end automated test harness covering shell composition, navigation and authentication flows.",
+        "Automated pipeline quality gates and deployment smoke checks, executed against the Client-built pipeline.",
+        "Backend integration and load test suites against the Snowflake development environment. A performance spike delivers benchmarks, query observability, p95 latency definitions and a tuning backlog.",
+        "Integration that writes completed OneGWAS results (variant and PHG/GATSBY) to Snowflake ARC with retryable error handling. It includes end-to-end and failure/retry tests.",
+        "Automated frontend unit, integration, accessibility and performance tests, backend haplotype integration tests, nomenclature service tests, and haplotype search and visualization tests, with results."
+      ]
+    },
+    {
+      "slide": 14,
+      "shape": "Google Shape;202;p25",
+      "element": "Out of Scope",
+      "displayed_value": "Platform infrastructure, DevOps, Terraform, CI/CD pipelines, monitoring and observability.\nSecurity design, threat modeling, platform hardening and RBAC/secrets implementation.\nArchitecture and API design stories, and Snowflake data model design and schema.\nData ingestion and migration builds, and trait taxonomy definition.",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Charter",
+          "key": "exclusions",
+          "field": "exclusions"
+        }
+      ],
+      "values": [
+        "Platform infrastructure, DevOps, Terraform, CI/CD pipelines, monitoring and observability.",
+        "Security design, threat modeling, platform hardening and RBAC/secrets implementation.",
+        "Architecture and API design stories, and Snowflake data model design and schema.",
+        "Data ingestion and migration builds, and trait taxonomy definition."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-01",
+      "displayed_value": "DEL-01 (Micro-Frontend Shell and Azure AD/MSAL Authentication): Shell load P50 < 1.5s, P90 < 2.5s, P95 < 3s | remote mount P95 < 1s. Authentication success 100% | token acquisition P95 < 800ms | silent token refresh works. [Gate: M1]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-01",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-01",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "1.1.2",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "Shell load P50 < 1.5s, P90 < 2.5s, P95 < 3s",
+        "remote mount P95 < 1s. Authentication success 100%",
+        "token acquisition P95 < 800ms",
+        "silent token refresh works."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-02",
+      "displayed_value": "DEL-02 (Shell and Authentication E2E Test Harness): E2E coverage of composition, navigation and authentication with 100% critical-path pass. Scripts are delivered, executed in the target environment, and results reported. [Gate: M1]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-02",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-02",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "1.1.3",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "E2E coverage of composition, navigation and authentication with 100% critical-path pass. Scripts are delivered, executed in the target environment, and results reported."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-03",
+      "displayed_value": "DEL-03 (Pipeline Quality Gates and Deployment Smoke Checks): Quality gates block on fail and deployment smoke checks pass 100% before promotion. Acceptance requires delivery and execution of the scripts and a defect report | achieving the target is the Client's responsibility. [Gate: M1]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-03",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-03",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "1.1.4",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "Quality gates block on fail and deployment smoke checks pass 100% before promotion. Acceptance requires delivery and execution of the scripts and a defect report",
+        "achieving the target is the Client's responsibility."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-04",
+      "displayed_value": "DEL-04 (Authentication Negative-Test Suite and Security Scan): Negative tests pass and the scan is clean. Findings in Toptal-built components are remediated | findings in Client-built components are reported to the Client. [Gate: M1]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-04",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-04",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "1.1.5",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "Negative tests pass and the scan is clean. Findings in Toptal-built components are remediated",
+        "findings in Client-built components are reported to the Client."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-05",
+      "displayed_value": "DEL-05 (Snowflake Data Model and Data Governance Validation): Targets are referential integrity 100%, representative query patterns validated, controls audited, classification coverage validated and gaps logged. Acceptance requires delivery and execution of the scripts and a defect report | achieving the targets is the Client's responsibility. [Gate: M1]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-05",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-05",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "1.1.6",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "Targets are referential integrity 100%, representative query patterns validated, controls audited, classification coverage validated and gaps logged. Acceptance requires delivery and execution of the scripts and a defect report",
+        "achieving the targets is the Client's responsibility."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-06",
+      "displayed_value": "DEL-06 (FastAPI Search/Detail Endpoints and Asynchronous Query Processing): Search P50 < 300ms, P90 < 700ms, P95 < 1s | detail P95 < 500ms. Long queries are offloaded, status poll P95 < 200ms, queue drains and health checks are green. [Gate: M2]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-06",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-06",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "2.1.2",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "Search P50 < 300ms, P90 < 700ms, P95 < 1s",
+        "detail P95 < 500ms. Long queries are offloaded, status poll P95 < 200ms, queue drains and health checks are green."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-07",
+      "displayed_value": "DEL-07 (Backend Integration/Load Tests and Performance Engineering Spike): Search P95 < 1s under load. p95 targets are defined, query instrumentation is implemented and the tuning backlog is triaged. [Gate: M2]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-07",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-07",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "2.1.3",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "Search P95 < 1s under load. p95 targets are defined, query instrumentation is implemented and the tuning backlog is triaged."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-08",
+      "displayed_value": "DEL-08 (OneGWAS Direct-Write Integration and Test Suite): 100% of completed runs are written, retryable errors recovered and write P95 < 60s. Completion to ARC-searchable P95 < 5 min and failure/retry behavior validated. [Gate: M2]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-08",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-08",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "2.1.4",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "100% of completed runs are written, retryable errors recovered and write P95 < 60s. Completion to ARC-searchable P95 < 5 min and failure/retry behavior validated."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-09",
+      "displayed_value": "DEL-09 (Data Ingestion and Migration Validation): Targets are ≥90% GWAS Atlas import coverage with schema-change handling verified, MTA domain-user comparison sign-off with the data-quality log triaged/closed, and 100% of sampled PHG/GATSBY keys matching. Acceptance requires delivery and execution of the scripts and a defect report | achieving the targets is the Client's responsibility. [Gate: M2]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-09",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-09",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "2.1.5",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "Targets are ≥90% GWAS Atlas import coverage with schema-change handling verified, MTA domain-user comparison sign-off with the data-quality log triaged/closed, and 100% of sampled PHG/GATSBY keys matching. Acceptance requires delivery and execution of the scripts and a defect report",
+        "achieving the targets is the Client's responsibility."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-10",
+      "displayed_value": "DEL-10 (PubMed Extraction and Trait Taxonomy Validation): Targets are ≥85% precision on key fields with a green E2E run, and ≥80% taxonomy coverage with approvals captured. Acceptance requires delivery and execution of the scripts and a defect report | achieving the targets is the Client's responsibility. [Gate: M2]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-10",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-10",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "2.1.6",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "Targets are ≥85% precision on key fields with a green E2E run, and ≥80% taxonomy coverage with approvals captured. Acceptance requires delivery and execution of the scripts and a defect report",
+        "achieving the targets is the Client's responsibility."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-11",
+      "displayed_value": "DEL-11 (ARC Faceted Search, Results Table and Result Detail View): Results render P50 < 400ms, P90 < 800ms, P95 < 1s (excluding network). Detail view P90 < 1s and interval visualization render P95 < 1.5s. [Gate: M3]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-11",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-11",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "3.1.2",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "Results render P50 < 400ms, P90 < 800ms, P95 < 1s (excluding network). Detail view P90 < 1s and interval visualization render P95 < 1.5s."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-12",
+      "displayed_value": "DEL-12 (Haplotype Search, Visualization and API): Filtered results P90 < 1s, interval visualization P95 < 1.5s and comparison works. Filter endpoint P95 < 1s | haplotype endpoints P95 < 1s with correct results against fixtures. [Gate: M3]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-12",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-12",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "3.1.3",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "Filtered results P90 < 1s, interval visualization P95 < 1.5s and comparison works. Filter endpoint P95 < 1s",
+        "haplotype endpoints P95 < 1s with correct results against fixtures."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-13",
+      "displayed_value": "DEL-13 (Nomenclature Service): Resolution is correct for all mapped traits and lookup P95 < 200ms. [Gate: M3]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-13",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-13",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "3.1.4",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "Resolution is correct for all mapped traits and lookup P95 < 200ms."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-14",
+      "displayed_value": "DEL-14 (P2b Test Suites (Frontend, Haplotype, Nomenclature)): Unit coverage ≥80%, key-flow integration green and search < 1s. Haplotype integration tests green on 100% of critical paths, 100% of mapped-trait resolutions correct, and haplotype filters, comparison and rendering validated across haplotype types. [Gate: M3]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-14",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-14",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "3.1.5",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "Unit coverage ≥80%, key-flow integration green and search < 1s. Haplotype integration tests green on 100% of critical paths, 100% of mapped-trait resolutions correct, and haplotype filters, comparison and rendering validated across haplotype types."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-15",
+      "displayed_value": "DEL-15 (Launch Test Suites and Test Data/Fixtures): All flows executed at production-like volume, search P95 < 1s, authentication/security pass, and Chrome and Edge validated. Failures in Client-built components are recorded in the defect report, and test data and fixtures cover all integration scenarios. [Gate: M4]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-15",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-15",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "4.1.2",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "All flows executed at production-like volume, search P95 < 1s, authentication/security pass, and Chrome and Edge validated. Failures in Client-built components are recorded in the defect report, and test data and fixtures cover all integration scenarios."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-16",
+      "displayed_value": "DEL-16 (UAT Execution and Pre-Launch Hardening): UAT cycles are run, defects triaged and tracked, with no open critical defects in Toptal-built work at exit. All critical and high defects in Toptal-built work are closed and the full regression is green before cutover. [Gate: M4]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-16",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-16",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "4.1.3",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "UAT cycles are run, defects triaged and tracked, with no open critical defects in Toptal-built work at exit. All critical and high defects in Toptal-built work are closed and the full regression is green before cutover."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-17",
+      "displayed_value": "DEL-17 (Production Smoke Tests and 48-Hour Defect Watch): Production smoke tests pass 100% and the 48-hour defect watch is clean. [Gate: M4]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-17",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-17",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "4.1.4",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "Production smoke tests pass 100% and the 48-hour defect watch is clean."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-18",
+      "displayed_value": "DEL-18 (MTA Store Parity and Usage-Zero Confirmation Report): Parity is confirmed and legacy traffic is 0 over the watch window before decommission. Acceptance requires delivery and execution of the scripts and a defect report | achieving the target is the Client's responsibility. [Gate: M4]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-18",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-18",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "4.1.5",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "Parity is confirmed and legacy traffic is 0 over the watch window before decommission. Acceptance requires delivery and execution of the scripts and a defect report",
+        "achieving the target is the Client's responsibility."
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Table: Deliverable Acceptance Criteria",
+      "element": "Deliverable: DEL-19",
+      "displayed_value": "DEL-19 (Training Materials and User Documentation): Training materials and user documentation are delivered and reviewed. [Gate: M4]",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-19",
+          "field": "ID"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "DEL-19",
+          "field": "Acceptance Criteria"
+        },
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "4.1.6",
+          "field": "Milestone ID"
+        }
+      ],
+      "values": [
+        "Training materials and user documentation are delivered and reviewed."
+      ]
+    },
+    {
+      "slide": 16,
+      "shape": "Text Panel: How Milestone Acceptance Works",
+      "element": "Acceptance Process Narrative",
+      "displayed_value": "Inputs ready: Client must provide environment access, Snowflake schema deployment (HS-4781), upstream systems access, and design system tokens/components.\nExecution and tracking: Work is organized across 5 delivery phases: P1 Foundation, P2a Services and Data, P2b Application Surface, P3 Launch, and Hypercare.\nSubmission: Formal delivery package submitted to Client Approver upon completion of each milestone with written completion notice, initiating the Milestone Acceptance.\nTriage: If Client identifies material non-conformance, Client provides written notice specifying non-conformance details and required modifications.\nRemediation: Toptal uses commercially reasonable efforts to modify non-conforming Work Output and resubmits for client acceptance.\nRework limit: Up to three (3) repeated remediation attempts are permitted; if unresolved within Client's reasonable discretion, contractual dispute escalation applies.\nSign-off: Client Approver executes and delivers written milestone acceptance certification upon successful review or deemed acceptance, authorizing milestone billing.\nNext gate: Formal milestone sign-off acts as the contractual gateway for phase progression and invoice issuance for each fixed-fee milestone.\nExceptions: Scope or dependency changes (e.g.",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "SOW Interpretation",
+          "key": "acceptance_process_narrative",
+          "field": "acceptance_process_narrative"
+        }
+      ],
+      "values": [
+        "Inputs ready: Client must provide environment access, Snowflake schema deployment (HS-4781), upstream systems access, and design system tokens/components.\nExecution and tracking: Work is organized across 5 delivery phases: P1 Foundation, P2a Services and Data, P2b Application Surface, P3 Launch, and Hypercare.\nSubmission: Formal delivery package submitted to Client Approver upon completion of each milestone with written completion notice, initiating the Milestone Acceptance.\nTriage: If Client identifies material non-conformance, Client provides written notice specifying non-conformance details and required modifications.\nRemediation: Toptal uses commercially reasonable efforts to modify non-conforming Work Output and resubmits for client acceptance.\nRework limit: Up to three (3) repeated remediation attempts are permitted; if unresolved within Client's reasonable discretion, contractual dispute escalation applies.\nSign-off: Client Approver executes and delivers written milestone acceptance certification upon successful review or deemed acceptance, authorizing milestone billing.\nNext gate: Formal milestone sign-off acts as the contractual gateway for phase progression and invoice issuance for each fixed-fee milestone.\nExceptions: Scope or dependency changes (e.g."
+      ]
+    },
+    {
+      "slide": 17,
+      "shape": "Card 1: Schedule",
+      "element": "Approach: Schedule",
+      "displayed_value": "4-phase execution lifecycle: P1 Foundation, P2a Services and Data, P2b Application Surface, P3 Launch.\nWeekly PMO schedule tracking, cross-stream alignment, and delivery cadence governance.\nWork breakdown packages and critical path dependencies tracked in the Project Delivery Workbook.",
+      "traces": [
+        {
+          "artifact": "Workbook",
+          "locator": "WBS",
+          "key": "Phase rows",
+          "field": "name"
+        }
+      ],
+      "values": [
+        "4-phase execution lifecycle: P1 Foundation, P2a Services and Data, P2b Application Surface, P3 Launch.",
+        "Weekly PMO schedule tracking, cross-stream alignment, and delivery cadence governance.",
+        "Work breakdown packages and critical path dependencies tracked in the Project Delivery Workbook."
+      ]
+    },
+    {
+      "slide": 17,
+      "shape": "Card 2: Milestones",
+      "element": "Approach: Milestones",
+      "displayed_value": "M1: P1 Foundation\nM2: P2a Services and Data\nM3: P2b Application Surface\nM4: P3 Launch",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Milestones",
+          "key": "milestones",
+          "field": "external_date"
+        }
+      ],
+      "values": [
+        "M1: P1 Foundation",
+        "M2: P2a Services and Data",
+        "M3: P2b Application Surface",
+        "M4: P3 Launch"
+      ]
+    },
+    {
+      "slide": 17,
+      "shape": "Card 3: Workstream Execution",
+      "element": "Approach: Workstream Execution",
+      "displayed_value": "P1 Foundation (est. weeks 1-6): micro-frontend shell, authentication integration, end-to-end test harness, pipeline quality gates, security testing and data model/governance validation.\nP2a Services and Data (est. weeks 7-16): FastAPI search and async endpoints, performance spike, OneGWAS integration, and validation of client-built data ingestion and migration.\nP2b Application Surface (est. weeks 17-21): ARC micro-frontend search and visualization, haplotype features, nomenclature service, and related test suites.",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Charter",
+          "key": "high_level_scope",
+          "field": "high_level_scope"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Deliverables",
+          "key": "deliverables",
+          "field": "name"
+        }
+      ],
+      "values": [
+        "P1 Foundation (est. weeks 1-6): micro-frontend shell, authentication integration, end-to-end test harness, pipeline quality gates, security testing and data model/governance validation.",
+        "P2a Services and Data (est. weeks 7-16): FastAPI search and async endpoints, performance spike, OneGWAS integration, and validation of client-built data ingestion and migration.",
+        "P2b Application Surface (est. weeks 17-21): ARC micro-frontend search and visualization, haplotype features, nomenclature service, and related test suites."
+      ]
+    },
+    {
+      "slide": 18,
+      "shape": "Table: Initial Risk Register",
+      "element": "Risk: R-01",
+      "displayed_value": "R-01: Latency and render-time targets may be missed because they depend on Client-owned components (Snowflake sizing, Azure AD, CloudFront, OneGWAS, network). | Medium/High | Use query observability (HS-4942) to attribute misses and report Client-owned causes for remediation",
+      "traces": [
+        {
+          "artifact": "Workbook",
+          "locator": "RAID Log",
+          "key": "R-01",
+          "field": "description"
+        }
+      ]
+    },
+    {
+      "slide": 18,
+      "shape": "Table: Initial Risk Register",
+      "element": "Risk: R-02",
+      "displayed_value": "R-02: Client-built components may fail certification targets (e.g., PubMed precision ≥85%, GWAS Atlas coverage ≥90%, taxonomy coverage ≥80%), causing schedule slippage and re-test cycles. | Medium/High | Report defects early, agree Client remediation timelines",
+      "traces": [
+        {
+          "artifact": "Workbook",
+          "locator": "RAID Log",
+          "key": "R-02",
+          "field": "description"
+        }
+      ]
+    },
+    {
+      "slide": 18,
+      "shape": "Table: Initial Risk Register",
+      "element": "Risk: R-05",
+      "displayed_value": "R-05: Milestones run sequentially as acceptance gates, so any delay or late acceptance in one Milestone cascades to the later Milestones and the 26-week schedule. | Medium/High | Include forward-looking risk assessment at each Milestone Acceptance Review and track critical path weekly",
+      "traces": [
+        {
+          "artifact": "Workbook",
+          "locator": "RAID Log",
+          "key": "R-05",
+          "field": "description"
+        }
+      ]
+    },
+    {
+      "slide": 19,
+      "shape": "Table: Next Steps",
+      "element": "Next Step: Client Contact (designated)",
+      "displayed_value": "Client Contact (designated): Complete all Client-built code and Client-owned stories before the dependent Toptal work begins. (Due: Sprint 1 Day 1)",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Next Steps",
+          "key": "Client Contact (designated)",
+          "field": "action"
+        }
+      ]
+    },
+    {
+      "slide": 19,
+      "shape": "Table: Next Steps",
+      "element": "Next Step: Client Contact (designated)",
+      "displayed_value": "Client Contact (designated): Make domain users, trait taxonomy domain experts, scientist UAT groups and the identity provider (IdP) team available for dependent stories. (Due: Week 1)",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Next Steps",
+          "key": "Client Contact (designated)",
+          "field": "action"
+        }
+      ]
+    },
+    {
+      "slide": 19,
+      "shape": "Table: Next Steps",
+      "element": "Next Step: Client Contact (designated)",
+      "displayed_value": "Client Contact (designated): Maintain development, staging and production environments and resolve environment blockers in all Milestones. (Due: Week 2)",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Next Steps",
+          "key": "Client Contact (designated)",
+          "field": "action"
+        }
+      ]
+    },
+    {
+      "slide": 19,
+      "shape": "Table: Next Steps",
+      "element": "Next Step: Client Contact (designated)",
+      "displayed_value": "Client Contact (designated): Remediate defects found by Toptal testing in Client-built components, pipelines, datasets and environments. (Due: Prior to Sprint 2)",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Next Steps",
+          "key": "Client Contact (designated)",
+          "field": "action"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,174 @@
+{
+  "fixture": "arc_genomics",
+  "deck_type": "governance",
+  "variant": "programmatic",
+  "contract_type": "Programmatic",
+  "profile": "client_gov_10x5.62",
+  "slide_count": 24,
+  "slide_width_in": 10.0,
+  "slide_height_in": 5.62,
+  "safe_bottom_in": 5.3,
+  "target_slide_indices": [
+    1,
+    2,
+    8,
+    9,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    22,
+    23
+  ],
+  "total_violations": 6,
+  "per_slide": {
+    "1": {
+      "violation_counts": {},
+      "violation_keys": [],
+      "tables": []
+    },
+    "2": {
+      "violation_counts": {},
+      "violation_keys": [],
+      "tables": []
+    },
+    "8": {
+      "violation_counts": {
+        "text_overflow_estimate": 1
+      },
+      "violation_keys": [
+        "text_overflow_estimate:Google Shape;269;p27"
+      ],
+      "tables": []
+    },
+    "9": {
+      "violation_counts": {
+        "text_overflow_estimate": 1
+      },
+      "violation_keys": [
+        "text_overflow_estimate:Google Shape;307;p28"
+      ],
+      "tables": []
+    },
+    "12": {
+      "violation_counts": {
+        "text_overflow_estimate": 1
+      },
+      "violation_keys": [
+        "text_overflow_estimate:TextBox 2"
+      ],
+      "tables": []
+    },
+    "13": {
+      "violation_counts": {},
+      "violation_keys": [],
+      "tables": []
+    },
+    "14": {
+      "violation_counts": {},
+      "violation_keys": [],
+      "tables": [
+        {
+          "name": "Google Shape;374;p32",
+          "y0": 1.5,
+          "y1": 4.78,
+          "est_y1": 4.78,
+          "rows": 7,
+          "cols": 2
+        },
+        {
+          "name": "Google Shape;375;p32",
+          "y0": 1.5,
+          "y1": 4.78,
+          "est_y1": 4.81,
+          "rows": 6,
+          "cols": 3
+        }
+      ]
+    },
+    "15": {
+      "violation_counts": {
+        "outside_content_area": 1
+      },
+      "violation_keys": [
+        "outside_content_area:Rectangle 218"
+      ],
+      "tables": [
+        {
+          "name": "Table 219",
+          "y0": 1.75,
+          "y1": 2.33,
+          "est_y1": 4.85,
+          "rows": 2,
+          "cols": 2
+        }
+      ]
+    },
+    "16": {
+      "violation_counts": {
+        "outside_content_area": 1
+      },
+      "violation_keys": [
+        "outside_content_area:Rectangle 218"
+      ],
+      "tables": [
+        {
+          "name": "Table 219",
+          "y0": 1.75,
+          "y1": 2.33,
+          "est_y1": 3.97,
+          "rows": 2,
+          "cols": 2
+        }
+      ]
+    },
+    "17": {
+      "violation_counts": {
+        "outside_content_area": 1
+      },
+      "violation_keys": [
+        "outside_content_area:Rectangle 218"
+      ],
+      "tables": [
+        {
+          "name": "Table 219",
+          "y0": 1.75,
+          "y1": 2.33,
+          "est_y1": 3.97,
+          "rows": 2,
+          "cols": 2
+        }
+      ]
+    },
+    "22": {
+      "violation_counts": {},
+      "violation_keys": [],
+      "tables": [
+        {
+          "name": "Google Shape;312;p31",
+          "y0": 1.93,
+          "y1": 5.21,
+          "est_y1": 5.21,
+          "rows": 4,
+          "cols": 4
+        }
+      ]
+    },
+    "23": {
+      "violation_counts": {},
+      "violation_keys": [],
+      "tables": [
+        {
+          "name": "Google Shape;345;p34",
+          "y0": 1.91,
+          "y1": 5.19,
+          "est_y1": 5.19,
+          "rows": 5,
+          "cols": 3
+        }
+      ]
+    }
+  }
+}

@@ -4,11 +4,12 @@ Every check reads the written files (the Kit .docx, the Workbook .xlsx, the deck
 manifest). None of them looks at in-memory models.
 """
 
+from dataclasses import dataclass
 import datetime
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 import pptx
 from pptx.enum.shapes import MSO_SHAPE_TYPE, MSO_AUTO_SHAPE_TYPE
@@ -671,8 +672,102 @@ def _rect(sh: Any) -> Tuple[float, float, float, float]:
     return _in(sh.left), _in(sh.top), _in(sh.left + sh.width), _in(sh.top + sh.height)
 
 
-def _table_estimate(sh: Any, slide_no: int) -> Tuple[float, List[str]]:
+@dataclass(frozen=True)
+class LayoutProfile:
+    """Geometry and typography calibration profile for INV-32 / DCK-05 layout checks."""
+
+    name: str
+    content_x0: float = L.CONTENT_X0
+    content_x1: float = L.CONTENT_X1
+    content_y0: float = L.CONTENT_Y0
+    content_y1: float = L.CONTENT_Y1
+    body_min_pt: float = L.BODY_MIN_PT
+    card_heading_min_pt: float = L.CARD_HEADING_MIN_PT
+    table_body_min_pt: float = L.TABLE_BODY_MIN_PT
+    table_deliverables_min_pt: float = L.TABLE_DELIVERABLES_MIN_PT
+    deliverables_table_slide: Optional[int] = 3
+    check_cover_custom1: bool = True
+    check_card_insets: bool = True
+    check_overlaps: bool = True
+    check_missing_font_size: bool = True
+    skip_full_bleed_shapes: bool = False
+    slide_width_in: float = 13.33
+    slide_height_in: float = 7.50
+    target_slide_indices: Optional[Set[int]] = None
+
+
+ONBOARDING_LAYOUT_PROFILE = LayoutProfile(name="onboarding")
+
+CLIENT_GOV_LAYOUT_PROFILE = LayoutProfile(
+    name="client_gov_10x5.62",
+    content_x0=0.45,
+    content_x1=9.80,
+    content_y0=0.40,
+    content_y1=5.30,
+    body_min_pt=7.0,
+    card_heading_min_pt=7.0,
+    table_body_min_pt=7.5,
+    table_deliverables_min_pt=7.5,
+    deliverables_table_slide=None,
+    check_cover_custom1=False,
+    check_card_insets=False,
+    check_overlaps=False,
+    check_missing_font_size=False,
+    skip_full_bleed_shapes=True,
+    slide_width_in=10.00,
+    slide_height_in=5.62,
+    target_slide_indices=None,
+)
+
+
+def classify_layout_violation(message: str) -> str:
+    """Return a stable category key for an INV-32 / DCK-05 violation message."""
+    if "outside the content area" in message:
+        return "outside_content_area"
+    if "overlap" in message:
+        return "shape_overlap"
+    if "no explicit font size" in message:
+        return "no_explicit_font_size"
+    if "below the" in message and "minimum" in message:
+        return "font_below_minimum"
+    if "needs about" in message:
+        return "text_overflow_estimate"
+    if "card text frame" in message:
+        return "card_text_frame"
+    if "card heading" in message:
+        return "card_heading_wrap"
+    if "layout placeholder" in message or "CUSTOM_1" in message:
+        return "cover_placeholder"
+    return "other"
+
+
+def format_layout_escalation_notes(
+    violations: Sequence[InvariantViolation],
+    *,
+    deck_label: str,
+) -> List[str]:
+    """Format DCK-05 layout/overflow violations as warning-only escalation notes."""
+    if not violations:
+        return []
+    header = f"DCK-05 layout/overflow warning(s) for {deck_label} ({len(violations)} finding(s)):"
+    details = "; ".join(v.message for v in violations)
+    return [f"{header} {details}"]
+
+
+def _is_full_bleed_shape(x0: float, y0: float, x1: float, y1: float, profile: LayoutProfile) -> bool:
+    """Return True when a shape spans virtually the full slide canvas (template background band)."""
+    w = x1 - x0
+    h = y1 - y0
+    return w >= profile.slide_width_in - 0.50 and h >= profile.slide_height_in - 0.50
+
+
+def _table_estimate(
+    sh: Any,
+    slide_no: int,
+    profile: Optional[LayoutProfile] = None,
+) -> Tuple[float, List[str]]:
     """(estimated full height in inches, font problems) for a table shape."""
+    prof = profile or ONBOARDING_LAYOUT_PROFILE
     table = sh.table
     widths = [_in(c.width) for c in table.columns]
     total = 0.0
@@ -690,10 +785,16 @@ def _table_estimate(sh: Any, slide_no: int) -> Tuple[float, List[str]]:
             for p in cell.text_frame.paragraphs:
                 size = _para_size(p)
                 if size is None:
-                    if p.text.strip():
+                    if prof.check_missing_font_size and p.text.strip():
                         problems.append(f"R{ri}C{ci} has no explicit font size")
                     continue
-                floor = L.TABLE_DELIVERABLES_MIN_PT if (slide_no == 3 and ci == 3 and ri > 0) else L.TABLE_BODY_MIN_PT
+                is_deliv_col = (
+                    prof.deliverables_table_slide is not None
+                    and slide_no == prof.deliverables_table_slide
+                    and ci == 3
+                    and ri > 0
+                )
+                floor = prof.table_deliverables_min_pt if is_deliv_col else prof.table_body_min_pt
                 if size < floor - 1e-6:
                     problems.append(f"R{ri}C{ci} font {size:g} pt is below the {floor:g} pt minimum")
                 h += L.text_height_pt(p.text, w - lr, size) / 72.0
@@ -762,10 +863,17 @@ def cover_title_height_in(text: str, frame_width_in: float, size_pt: float) -> f
     return L.text_height_pt(text, cover_title_usable_width_in(frame_width_in), size_pt) / 72.0
 
 
-def _cover_violations(prs: Any, slide: Any) -> List[InvariantViolation]:
+def _cover_violations(
+    prs: Any,
+    slide: Any,
+    profile: Optional[LayoutProfile] = None,
+) -> List[InvariantViolation]:
     """INV-32 / DECK-21 (5): on the CUSTOM_1 cover, the title (placeholder idx 0) and subtitle (idx 1) stay within their
     layout placeholders, and the title's estimated bottom edge (the DECK-21 (6) estimator at its rendered size) is at or
     above the subtitle's top edge."""
+    prof = profile or ONBOARDING_LAYOUT_PROFILE
+    if not prof.check_cover_custom1:
+        return []
     if slide.slide_layout.name != "CUSTOM_1":
         return []  # not a writer cover; INV-28 owns the slide structure
     by_idx = {sh.placeholder_format.idx: sh for sh in slide.placeholders}
@@ -803,43 +911,74 @@ def _cover_violations(prs: Any, slide: Any) -> List[InvariantViolation]:
     return v
 
 
-def check_inv32(prs: Any) -> List[InvariantViolation]:
-    """INV-32: bounds, overlaps, fit estimate, card text frames, and minimum fonts."""
+def check_inv32(
+    prs: Any,
+    *,
+    profile: Optional[LayoutProfile] = None,
+) -> List[InvariantViolation]:
+    """INV-32: bounds, overlaps, fit estimate, card text frames, and minimum fonts.
+
+    Defaults to ``ONBOARDING_LAYOUT_PROFILE`` so existing Onboarding Deck checks are unchanged.
+    """
+    prof = profile or ONBOARDING_LAYOUT_PROFILE
+    target_slides = prof.target_slide_indices
     v: List[InvariantViolation] = []
     for idx, slide in enumerate(prs.slides, start=1):
-        if idx == 1:
-            v.extend(_cover_violations(prs, slide))
+        if target_slides is not None and idx not in target_slides:
             continue
-        content =[sh for sh in slide.shapes if not sh.is_placeholder]
+        if idx == 1:
+            v.extend(_cover_violations(prs, slide, profile=prof))
+            continue
+        content = [sh for sh in slide.shapes if not sh.is_placeholder]
         cards = [sh for sh in content if _is_card(sh)]
         rects: Dict[int, Tuple[float, float, float, float]] = {}
 
         for sh in content:
             x0, y0, x1, y1 = _rect(sh)
-            if getattr(sh, "has_table", False) and sh.has_table:
-                est, problems = _table_estimate(sh, idx)
+            is_table = bool(getattr(sh, "has_table", False) and sh.has_table)
+            if prof.skip_full_bleed_shapes and not is_table and _is_full_bleed_shape(x0, y0, x1, y1, prof):
+                continue
+            if is_table:
+                est, problems = _table_estimate(sh, idx, profile=prof)
                 y1 = max(y1, y0 + est)
                 for pr in problems:
                     v.append(_inv("INV-32", f"Slide {idx} table '{sh.name}': {pr}"))
             rects[id(sh)] = (x0, y0, x1, y1)
-            if x0 < L.CONTENT_X0 - EPS or x1 > L.CONTENT_X1 + EPS or y0 < L.CONTENT_Y0 - EPS or y1 > L.CONTENT_Y1 + EPS:
-                v.append(_inv("INV-32", f"Slide {idx} shape '{sh.name}' lies outside the content area (x {x0:.2f}-{x1:.2f}, y {y0:.2f}-{y1:.2f}; allowed x {L.CONTENT_X0}-{L.CONTENT_X1}, y {L.CONTENT_Y0}-{L.CONTENT_Y1})"))
+            if (
+                x0 < prof.content_x0 - EPS
+                or x1 > prof.content_x1 + EPS
+                or y0 < prof.content_y0 - EPS
+                or y1 > prof.content_y1 + EPS
+            ):
+                v.append(
+                    _inv(
+                        "INV-32",
+                        f"Slide {idx} shape '{sh.name}' lies outside the content area "
+                        f"(x {x0:.2f}-{x1:.2f}, y {y0:.2f}-{y1:.2f}; "
+                        f"allowed x {prof.content_x0}-{prof.content_x1}, y {prof.content_y0}-{prof.content_y1})",
+                    )
+                )
 
         # overlaps: only a card and shapes fully inside it may overlap
-        for i, a in enumerate(content):
-            for b in content[i + 1:]:
-                ax0, ay0, ax1, ay1 = rects[id(a)]
-                bx0, by0, bx1, by1 = rects[id(b)]
-                ox, oy = min(ax1, bx1) - max(ax0, bx0), min(ay1, by1) - max(ay0, by0)
-                if ox <= EPS or oy <= EPS:
+        if prof.check_overlaps:
+            for i, a in enumerate(content):
+                if id(a) not in rects:
                     continue
+                for b in content[i + 1:]:
+                    if id(b) not in rects:
+                        continue
+                    ax0, ay0, ax1, ay1 = rects[id(a)]
+                    bx0, by0, bx1, by1 = rects[id(b)]
+                    ox, oy = min(ax1, bx1) - max(ax0, bx0), min(ay1, by1) - max(ay0, by0)
+                    if ox <= EPS or oy <= EPS:
+                        continue
 
-                def inside(inner, outer) -> bool:
-                    return inner[0] >= outer[0] - EPS and inner[1] >= outer[1] - EPS and inner[2] <= outer[2] + EPS and inner[3] <= outer[3] + EPS
+                    def inside(inner, outer) -> bool:
+                        return inner[0] >= outer[0] - EPS and inner[1] >= outer[1] - EPS and inner[2] <= outer[2] + EPS and inner[3] <= outer[3] + EPS
 
-                if (_is_card(a) and inside(rects[id(b)], rects[id(a)])) or (_is_card(b) and inside(rects[id(a)], rects[id(b)])):
-                    continue
-                v.append(_inv("INV-32", f"Slide {idx} shapes '{a.name}' and '{b.name}' overlap"))
+                    if (_is_card(a) and inside(rects[id(b)], rects[id(a)])) or (_is_card(b) and inside(rects[id(a)], rects[id(b)])):
+                        continue
+                    v.append(_inv("INV-32", f"Slide {idx} shapes '{a.name}' and '{b.name}' overlap"))
 
         # text frames
         for sh in content:
@@ -854,9 +993,10 @@ def check_inv32(prs: Any) -> List[InvariantViolation]:
                     continue
                 ep = _para_for_estimate(p)
                 if ep is None:
-                    v.append(_inv("INV-32", f"Slide {idx} text frame '{sh.name}' paragraph {pi + 1} has no explicit font size: '{p.text[:50]}'"))
+                    if prof.check_missing_font_size:
+                        v.append(_inv("INV-32", f"Slide {idx} text frame '{sh.name}' paragraph {pi + 1} has no explicit font size: '{p.text[:50]}'"))
                     continue
-                floor = (L.CARD_HEADING_MIN_PT if pi == 0 and in_card is not None else L.BODY_MIN_PT)
+                floor = (prof.card_heading_min_pt if pi == 0 and in_card is not None else prof.body_min_pt)
                 if ep.size_pt < floor - 1e-6:
                     v.append(_inv("INV-32", f"Slide {idx} text frame '{sh.name}' paragraph {pi + 1} font {ep.size_pt:g} pt is below the {floor:g} pt minimum"))
                 est_paras.append(ep)
@@ -865,7 +1005,7 @@ def check_inv32(prs: Any) -> List[InvariantViolation]:
             need = L.frame_height_pt(est_paras, width)
             if need > height * 72.0 + 1e-6:
                 v.append(_inv("INV-32", f"Slide {idx} text frame '{sh.name}' needs about {need / 72.0:.2f} in but has {height:.2f} in (fit estimate)"))
-            if in_card is not None:
+            if prof.check_card_insets and in_card is not None:
                 first = next((p for p in paras if p.text.strip()), None)
                 fp = _para_for_estimate(first) if first is not None else None
                 if fp is not None and L.wrap_lines(fp.text, width, fp.size_pt) > 1:

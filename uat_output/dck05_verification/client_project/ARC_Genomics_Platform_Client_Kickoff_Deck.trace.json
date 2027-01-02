@@ -1,0 +1,251 @@
+{
+  "project_name": "ARC Genomics Platform",
+  "entries_count": 17,
+  "entries": [
+    {
+      "slide": 1,
+      "shape": "Shape;92",
+      "element": "Title Header",
+      "displayed_value": "Syngenta\nARC Genomics Platform Kickoff",
+      "traces": [
+        {
+          "artifact": "Kit",
+          "locator": "Header table",
+          "key": "Client Sponsor",
+          "field": "client_sponsor"
+        },
+        {
+          "artifact": "Kit",
+          "locator": "Header table",
+          "key": "Project Name",
+          "field": "project_name"
+        }
+      ]
+    },
+    {
+      "slide": 5,
+      "shape": "Shape;176",
+      "element": "Why are we doing this?",
+      "displayed_value": "Build part of the ARC application and automate its QA testing so ARC can launch as one application within the client's larger genomics platform.",
+      "traces": [
+        {
+          "artifact": "Charter",
+          "locator": "Project Purpose",
+          "key": "project_purpose",
+          "field": "project_purpose"
+        }
+      ]
+    },
+    {
+      "slide": 5,
+      "shape": "Shape;180",
+      "element": "What problem are we solving?",
+      "displayed_value": "[To be confirmed in Project Success Agreement · Define current pain points with client]",
+      "traces": [
+        {
+          "artifact": "Charter",
+          "locator": "Problem Statement",
+          "key": "problem_statement",
+          "field": "problem_statement"
+        }
+      ],
+      "derived": "Fallback"
+    },
+    {
+      "slide": 5,
+      "shape": "Shape;184",
+      "element": "What does success look like?",
+      "displayed_value": "Project success is defined by formal milestone sign-offs across all four delivery phases, sub-second search and detail API response times, and 100% passing production smoke tests with a clean 48-hour defect watch. The client receives fully tested micro-frontend and backend services integrated with Snowflake and confirmed MTA Store feature parity.",
+      "traces": [
+        {
+          "artifact": "Charter",
+          "locator": "Success Criteria Summary",
+          "key": "success_criteria_summary",
+          "field": "success_criteria_summary"
+        }
+      ]
+    },
+    {
+      "slide": 6,
+      "shape": "Shape;194",
+      "element": "Solution Overview",
+      "displayed_value": "We deliver the scientist-facing ARC genomics application and automated QA suites in four milestones. We build a micro-frontend shell with authentication, FastAPI search and write services on Snowflake, and an interactive haplotype-visualization UI, validated via integration, performance, and UAT.",
+      "traces": [
+        {
+          "artifact": "Charter",
+          "locator": "Solution Overview",
+          "key": "solution_overview",
+          "field": "solution_overview"
+        }
+      ]
+    },
+    {
+      "slide": 6,
+      "shape": "Workstream Block 1",
+      "element": "Workstream 1: P1 Foundation accepted",
+      "displayed_value": "DEL-01 Micro-Frontend Shell and Azure AD/MSAL Authentication; DEL-02 Shell and Authentication E2E Test Harness; DEL-03 Pipeline Quality Gates and Deployment Smoke Checks; DEL-04 Authentication Negative-Test Suite and Security Scan; DEL-05 Snowflake Data Model and Data Governance Validation",
+      "traces": [
+        {
+          "artifact": "Milestones",
+          "locator": "Phase / Milestone",
+          "key": "P1 Foundation accepted",
+          "field": "deliverables"
+        }
+      ]
+    },
+    {
+      "slide": 6,
+      "shape": "Workstream Block 2",
+      "element": "Workstream 2: P2a Services and Data accepted",
+      "displayed_value": "DEL-06 FastAPI Search/Detail Endpoints and Asynchronous Query Processing; DEL-07 Backend Integration/Load Tests and Performance Engineering Spike; DEL-08 OneGWAS Direct-Write Integration and Test Suite; DEL-09 Data Ingestion and Migration Validation; DEL-10 PubMed Extraction and Trait Taxonomy Validation",
+      "traces": [
+        {
+          "artifact": "Milestones",
+          "locator": "Phase / Milestone",
+          "key": "P2a Services and Data accepted",
+          "field": "deliverables"
+        }
+      ]
+    },
+    {
+      "slide": 6,
+      "shape": "Workstream Block 3",
+      "element": "Workstream 3: P2b Application Surface accepted",
+      "displayed_value": "DEL-11 ARC Faceted Search, Results Table and Result Detail View; DEL-12 Haplotype Search, Visualization and API; DEL-13 Nomenclature Service; DEL-14 P2b Test Suites (Frontend, Haplotype, Nomenclature)",
+      "traces": [
+        {
+          "artifact": "Milestones",
+          "locator": "Phase / Milestone",
+          "key": "P2b Application Surface accepted",
+          "field": "deliverables"
+        }
+      ]
+    },
+    {
+      "slide": 6,
+      "shape": "Workstream Block 4",
+      "element": "Workstream 4: P3 Launch accepted",
+      "displayed_value": "DEL-15 Launch Test Suites and Test Data/Fixtures; DEL-16 UAT Execution and Pre-Launch Hardening; DEL-17 Production Smoke Tests and 48-Hour Defect Watch; DEL-18 MTA Store Parity and Usage-Zero Confirmation Report; DEL-19 Training Materials and User Documentation",
+      "traces": [
+        {
+          "artifact": "Milestones",
+          "locator": "Phase / Milestone",
+          "key": "P3 Launch accepted",
+          "field": "deliverables"
+        }
+      ]
+    },
+    {
+      "slide": 6,
+      "shape": "Shape;202",
+      "element": "Out of Scope",
+      "displayed_value": "Platform infrastructure, DevOps, Terraform, CI/CD pipelines, monitoring and observability.; Security design, threat modeling, platform hardening and RBAC/secrets implementation.; Architecture and API design stories, and Snowflake data model design and schema.; Data ingestion and migration builds, and trait taxonomy definition.",
+      "traces": [
+        {
+          "artifact": "Charter",
+          "locator": "Exclusions",
+          "key": "exclusions",
+          "field": "exclusions"
+        }
+      ]
+    },
+    {
+      "slide": 12,
+      "shape": "Shape;312",
+      "element": "Risk Row 1: R-01",
+      "displayed_value": "R-01: Latency and render-time targets may be missed because they depend on Client-owned components (Snowflake sizing, Azure AD, CloudFront, OneGWAS, network). | Medium/High | Use query observability (HS-4942) to attribute misses and report Client-owned causes for remediation",
+      "traces": [
+        {
+          "artifact": "RAID",
+          "locator": "Risks",
+          "key": "R-01",
+          "field": "description"
+        }
+      ]
+    },
+    {
+      "slide": 12,
+      "shape": "Shape;312",
+      "element": "Risk Row 2: R-02",
+      "displayed_value": "R-02: Client-built components may fail certification targets (e.g., PubMed precision ≥85%, GWAS Atlas coverage ≥90%, taxonomy coverage ≥80%), causing schedule slippage and re-test cycles. | Medium/High | Report defects early, agree Client remediation timelines",
+      "traces": [
+        {
+          "artifact": "RAID",
+          "locator": "Risks",
+          "key": "R-02",
+          "field": "description"
+        }
+      ]
+    },
+    {
+      "slide": 12,
+      "shape": "Shape;312",
+      "element": "Risk Row 3: R-05",
+      "displayed_value": "R-05: Milestones run sequentially as acceptance gates, so any delay or late acceptance in one Milestone cascades to the later Milestones and the 26-week schedule. | Medium/High | Include forward-looking risk assessment at each Milestone Acceptance Review and track critical path weekly",
+      "traces": [
+        {
+          "artifact": "RAID",
+          "locator": "Risks",
+          "key": "R-05",
+          "field": "description"
+        }
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Shape;345",
+      "element": "Next Step Row 1",
+      "displayed_value": "Client Contact (designated): Complete all Client-built code and Client-owned stories before the dependent Toptal work begins. (Due: Sprint 1 Day 1)",
+      "traces": [
+        {
+          "artifact": "Baseline",
+          "locator": "Open Items",
+          "key": "Step 1",
+          "field": "action"
+        }
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Shape;345",
+      "element": "Next Step Row 2",
+      "displayed_value": "Client Contact (designated): Make domain users, trait taxonomy domain experts, scientist UAT groups and the identity provider (IdP) team available for dependent stories. (Due: Week 1)",
+      "traces": [
+        {
+          "artifact": "Baseline",
+          "locator": "Open Items",
+          "key": "Step 2",
+          "field": "action"
+        }
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Shape;345",
+      "element": "Next Step Row 3",
+      "displayed_value": "Client Contact (designated): Maintain development, staging and production environments and resolve environment blockers in all Milestones. (Due: Week 2)",
+      "traces": [
+        {
+          "artifact": "Baseline",
+          "locator": "Open Items",
+          "key": "Step 3",
+          "field": "action"
+        }
+      ]
+    },
+    {
+      "slide": 15,
+      "shape": "Shape;345",
+      "element": "Next Step Row 4",
+      "displayed_value": "Client Contact (designated): Remediate defects found by Toptal testing in Client-built components, pipelines, datasets and environments. (Due: Prior to Sprint 2)",
+      "traces": [
+        {
+          "artifact": "Baseline",
+          "locator": "Open Items",
+          "key": "Step 4",
+          "field": "action"
+        }
+      ]
+    }
+  ]
+}
